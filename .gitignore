@@ -1,0 +1,43 @@
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE / Editor
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.settings/
+
+# PHP
+vendor/
+composer.lock
+.phpunit.result.cache
+
+# Node (if added later)
+node_modules/
+package-lock.json
+yarn.lock
+npm-debug.log*
+
+# Build / dist
+dist/
+build/
+*.zip
+
+# Logs & temp
+*.log
+*.tmp
+*.cache
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# WordPress (local dev)
+wp-config.php
+.htaccess

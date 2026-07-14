@@ -1,0 +1,133 @@
+<?php
+/**
+ * Plugin settings management.
+ *
+ * @package WebsilaImageCompressor
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Class WSIC_Settings
+ */
+class WSIC_Settings {
+
+	const OPTION_KEY = 'wsic_settings';
+
+	/**
+	 * Singleton instance.
+	 *
+	 * @var WSIC_Settings|null
+	 */
+	private static $instance = null;
+
+	/**
+	 * Cached settings.
+	 *
+	 * @var array|null
+	 */
+	private $settings = null;
+
+	/**
+	 * Get singleton instance.
+	 *
+	 * @return WSIC_Settings
+	 */
+	public static function instance() {
+		if ( null === self::$instance ) {
+			self::$instance = new self();
+		}
+		return self::$instance;
+	}
+
+	/**
+	 * Default settings.
+	 *
+	 * @return array
+	 */
+	public static function get_defaults() {
+		return array(
+			'resize_enabled'       => true,
+			'resize_max_width'     => 1920,
+			'resize_max_height'    => 0,
+			'jpeg_quality'         => 82,
+			'webp_quality'         => 82,
+			'avif_quality'         => 65,
+			'webp_enabled'         => true,
+			'avif_enabled'         => true,
+			'exif_removal_enabled' => true,
+			'delete_original'      => false,
+			'max_file_size'        => 15 * 1024 * 1024,
+			'max_width'            => 5000,
+			'max_height'           => 5000,
+			'batch_size'           => 10,
+		);
+	}
+
+	/**
+	 * Get all settings merged with defaults.
+	 *
+	 * @return array
+	 */
+	public function get_all() {
+		if ( null === $this->settings ) {
+			$this->settings = wp_parse_args(
+				get_option( self::OPTION_KEY, array() ),
+				self::get_defaults()
+			);
+		}
+		return $this->settings;
+	}
+
+	/**
+	 * Get a single setting value.
+	 *
+	 * @param string $key     Setting key.
+	 * @param mixed  $default Default value.
+	 * @return mixed
+	 */
+	public function get( $key, $default = null ) {
+		$settings = $this->get_all();
+		return isset( $settings[ $key ] ) ? $settings[ $key ] : $default;
+	}
+
+	/**
+	 * Update settings.
+	 *
+	 * @param array $new_settings New settings to merge.
+	 * @return bool
+	 */
+	public function update( array $new_settings ) {
+		$sanitized  = $this->sanitize( $new_settings );
+		$merged     = wp_parse_args( $sanitized, $this->get_all() );
+		$this->settings = $merged;
+		return update_option( self::OPTION_KEY, $merged );
+	}
+
+	/**
+	 * Sanitize settings input.
+	 *
+	 * @param array $input Raw input.
+	 * @return array
+	 */
+	public function sanitize( array $input ) {
+		$output = array();
+
+		$output['resize_enabled']       = ! empty( $input['resize_enabled'] );
+		$output['resize_max_width']     = absint( $input['resize_max_width'] ?? 1920 );
+		$output['resize_max_height']    = absint( $input['resize_max_height'] ?? 0 );
+		$output['jpeg_quality']         = min( 100, max( 1, absint( $input['jpeg_quality'] ?? 82 ) ) );
+		$output['webp_quality']         = min( 100, max( 1, absint( $input['webp_quality'] ?? 82 ) ) );
+		$output['avif_quality']         = min( 100, max( 1, absint( $input['avif_quality'] ?? 65 ) ) );
+		$output['webp_enabled']         = ! empty( $input['webp_enabled'] );
+		$output['avif_enabled']         = ! empty( $input['avif_enabled'] );
+		$output['exif_removal_enabled'] = ! empty( $input['exif_removal_enabled'] );
+		$output['delete_original']      = ! empty( $input['delete_original'] );
+		$output['max_file_size']        = absint( $input['max_file_size'] ?? 15 * 1024 * 1024 );
+		$output['max_width']            = absint( $input['max_width'] ?? 5000 );
+		$output['max_height']           = absint( $input['max_height'] ?? 5000 );
+		$output['batch_size']           = min( 50, max( 1, absint( $input['batch_size'] ?? 10 ) ) );
+
+		return $output;
+	}
+}

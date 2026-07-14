@@ -1,0 +1,170 @@
+<?php
+/**
+ * Admin area handler.
+ *
+ * @package WebsilaImageCompressor
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Class WSIC_Admin
+ */
+class WSIC_Admin {
+
+	/**
+	 * Singleton instance.
+	 *
+	 * @var WSIC_Admin|null
+	 */
+	private static $instance = null;
+
+	/**
+	 * Get singleton instance.
+	 *
+	 * @return WSIC_Admin
+	 */
+	public static function instance() {
+		if ( null === self::$instance ) {
+			self::$instance = new self();
+		}
+		return self::$instance;
+	}
+
+	/**
+	 * Constructor.
+	 */
+	private function __construct() {
+		add_action( 'admin_menu', array( $this, 'register_menu' ) );
+		add_action( 'admin_init', array( $this, 'register_settings' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+	}
+
+	/**
+	 * Register admin menu pages.
+	 */
+	public function register_menu() {
+		add_menu_page(
+			__( 'Websila Image Compressor', 'websila-image-compressor' ),
+			__( 'Image Compressor', 'websila-image-compressor' ),
+			'manage_options',
+			'websila-image-compressor',
+			array( $this, 'render_dashboard_page' ),
+			'dashicons-images-alt2',
+			80
+		);
+
+		add_submenu_page(
+			'websila-image-compressor',
+			__( 'داشبورد', 'websila-image-compressor' ),
+			__( 'داشبورد', 'websila-image-compressor' ),
+			'manage_options',
+			'websila-image-compressor',
+			array( $this, 'render_dashboard_page' )
+		);
+
+		add_submenu_page(
+			'websila-image-compressor',
+			__( 'تنظیمات', 'websila-image-compressor' ),
+			__( 'تنظیمات', 'websila-image-compressor' ),
+			'manage_options',
+			'wsic-settings',
+			array( $this, 'render_settings_page' )
+		);
+	}
+
+	/**
+	 * Register plugin settings.
+	 */
+	public function register_settings() {
+		register_setting(
+			'wsic_settings_group',
+			WSIC_Settings::OPTION_KEY,
+			array(
+				'type'              => 'array',
+				'sanitize_callback' => array( WSIC_Settings::instance(), 'sanitize' ),
+			)
+		);
+	}
+
+	/**
+	 * Enqueue admin CSS and JS.
+	 *
+	 * @param string $hook Current admin page hook.
+	 */
+	public function enqueue_assets( $hook ) {
+		if ( false === strpos( $hook, 'websila-image-compressor' ) && false === strpos( $hook, 'wsic-' ) ) {
+			return;
+		}
+
+		wp_enqueue_style(
+			'wsic-admin',
+			WSIC_PLUGIN_URL . 'admin/css/admin.css',
+			array(),
+			WSIC_VERSION
+		);
+
+		wp_enqueue_script(
+			'wsic-admin',
+			WSIC_PLUGIN_URL . 'admin/js/admin.js',
+			array( 'jquery' ),
+			WSIC_VERSION,
+			true
+		);
+
+		wp_localize_script(
+			'wsic-admin',
+			'wsicAdmin',
+			array(
+				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+				'nonce'   => wp_create_nonce( 'wsic_batch_nonce' ),
+				'i18n'    => array(
+					'starting'    => __( 'در حال شروع...', 'websila-image-compressor' ),
+					'processing'  => __( 'در حال پردازش...', 'websila-image-compressor' ),
+					'completed'   => __( 'پردازش کامل شد!', 'websila-image-compressor' ),
+					'stopped'     => __( 'پردازش متوقف شد.', 'websila-image-compressor' ),
+					'error'       => __( 'خطا در پردازش.', 'websila-image-compressor' ),
+					'confirmStop' => __( 'آیا مطمئن هستید که می‌خواهید پردازش را متوقف کنید؟', 'websila-image-compressor' ),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Render dashboard page.
+	 */
+	public function render_dashboard_page() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		$statistics  = WSIC_Statistics::instance();
+		$stats       = $statistics->get_all();
+		$batch       = WSIC_Batch_Optimizer::instance();
+		$batch_state = $batch->get_state();
+		$unprocessed = $batch->count_unprocessed();
+		$processor   = new WSIC_Image_Processor();
+
+		include WSIC_PLUGIN_DIR . 'admin/views/dashboard-page.php';
+	}
+
+	/**
+	 * Render settings page.
+	 */
+	public function render_settings_page() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		$settings = WSIC_Settings::instance()->get_all();
+		$processor = new WSIC_Image_Processor();
+
+		if ( isset( $_POST['wsic_save_settings'] ) && check_admin_referer( 'wsic_settings_nonce' ) ) {
+			WSIC_Settings::instance()->update( wp_unslash( $_POST['wsic'] ?? array() ) );
+			$settings = WSIC_Settings::instance()->get_all();
+			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'تنظیمات ذخیره شد.', 'websila-image-compressor' ) . '</p></div>';
+		}
+
+		include WSIC_PLUGIN_DIR . 'admin/views/settings-page.php';
+	}
+}
