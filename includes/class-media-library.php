@@ -1,6 +1,6 @@
 <?php
 /**
- * Media Library UI: compression status column.
+ * Media Library UI: status column, metabox, and bulk compress.
  *
  * @package WebsilaImageCompressor
  */
@@ -38,8 +38,15 @@ class WSIC_Media_Library {
 		add_filter( 'manage_upload_columns', array( $this, 'add_column' ) );
 		add_action( 'manage_media_custom_column', array( $this, 'render_column' ), 10, 2 );
 		add_filter( 'manage_upload_sortable_columns', array( $this, 'sortable_column' ) );
-		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_styles' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 		add_action( 'pre_get_posts', array( $this, 'sort_by_processed' ) );
+
+		add_action( 'add_meta_boxes', array( $this, 'register_metabox' ) );
+		add_filter( 'bulk_actions-upload', array( $this, 'register_bulk_actions' ) );
+		add_filter( 'handle_bulk_actions-upload', array( $this, 'handle_bulk_actions' ), 10, 3 );
+		add_action( 'admin_notices', array( $this, 'bulk_admin_notice' ) );
+
+		add_action( 'wp_ajax_wsic_compress_attachment', array( $this, 'ajax_compress_attachment' ) );
 	}
 
 	/**
@@ -114,15 +121,14 @@ class WSIC_Media_Library {
 		$formats   = array();
 
 		if ( is_array( $paths ) ) {
-			if ( ! empty( $paths['webp'] ) ) {
+			if ( ! empty( $paths['webp'] ) && file_exists( $paths['webp'] ) ) {
 				$formats[] = 'WebP';
 			}
-			if ( ! empty( $paths['avif'] ) ) {
+			if ( ! empty( $paths['avif'] ) && file_exists( $paths['avif'] ) ) {
 				$formats[] = 'AVIF';
 			}
 		}
 
-		// Fallback to attachment metadata.
 		if ( empty( $formats ) ) {
 			$meta = wp_get_attachment_metadata( $post_id );
 			if ( ! empty( $meta['wsic_webp'] ) ) {
@@ -156,12 +162,218 @@ class WSIC_Media_Library {
 	}
 
 	/**
-	 * Enqueue styles on media library.
+	 * Register attachment edit metabox.
+	 */
+	public function register_metabox() {
+		add_meta_box(
+			'wsic_compress_metabox',
+			__( 'Websila Image Compressor', 'websila-image-compressor' ),
+			array( $this, 'render_metabox' ),
+			'attachment',
+			'side',
+			'default'
+		);
+	}
+
+	/**
+	 * Render compress metabox.
+	 *
+	 * @param WP_Post $post Attachment post.
+	 */
+	public function render_metabox( $post ) {
+		if ( ! wp_attachment_is_image( $post->ID ) ) {
+			echo '<p>' . esc_html__( 'فقط برای تصاویر قابل استفاده است.', 'websila-image-compressor' ) . '</p>';
+			return;
+		}
+
+		$mime = get_post_mime_type( $post->ID );
+		if ( ! in_array( $mime, WSIC_Validator::ALLOWED_MIMES, true ) ) {
+			echo '<p>' . esc_html__( 'این فرمت تصویر پشتیبانی نمی‌شود.', 'websila-image-compressor' ) . '</p>';
+			return;
+		}
+
+		$processed = get_post_meta( $post->ID, '_wsic_processed', true );
+		$paths     = get_post_meta( $post->ID, '_wsic_paths', true );
+		$alt       = WSIC_Settings::instance()->get( 'alt_format', 'webp' );
+
+		echo '<div class="wsic-metabox" data-attachment-id="' . esc_attr( (string) $post->ID ) . '">';
+
+		if ( $processed ) {
+			echo '<p><span class="wsic-media-badge wsic-media-done">' . esc_html__( 'فشرده‌شده', 'websila-image-compressor' ) . '</span></p>';
+			echo '<p class="description">' . esc_html( wp_date( 'Y/m/d H:i', (int) $processed ) ) . '</p>';
+		} else {
+			echo '<p><span class="wsic-media-badge wsic-media-pending">' . esc_html__( 'پردازش‌نشده', 'websila-image-compressor' ) . '</span></p>';
+		}
+
+		if ( is_array( $paths ) ) {
+			$bits = array();
+			if ( ! empty( $paths['webp'] ) && file_exists( $paths['webp'] ) ) {
+				$bits[] = 'WebP';
+			}
+			if ( ! empty( $paths['avif'] ) && file_exists( $paths['avif'] ) ) {
+				$bits[] = 'AVIF';
+			}
+			if ( $bits ) {
+				echo '<p class="description">' . esc_html( implode( ' / ', $bits ) ) . '</p>';
+			}
+		}
+
+		echo '<p class="description">';
+		printf(
+			/* translators: %s: selected alt format */
+			esc_html__( 'فرمت جایگزین فعلی: %s', 'websila-image-compressor' ),
+			esc_html( 'none' === $alt ? __( 'هیچکدام', 'websila-image-compressor' ) : strtoupper( $alt ) )
+		);
+		echo '</p>';
+
+		echo '<p><button type="button" class="button button-primary wsic-compress-single">';
+		echo esc_html( $processed ? __( 'فشرده‌سازی مجدد', 'websila-image-compressor' ) : __( 'فشرده‌سازی این تصویر', 'websila-image-compressor' ) );
+		echo '</button></p>';
+		echo '<p class="wsic-metabox-message" style="display:none;"></p>';
+		echo '</div>';
+	}
+
+	/**
+	 * Register media list bulk actions.
+	 *
+	 * @param array $actions Actions.
+	 * @return array
+	 */
+	public function register_bulk_actions( $actions ) {
+		$actions['wsic_compress'] = __( 'فشرده‌سازی (WSIC)', 'websila-image-compressor' );
+		return $actions;
+	}
+
+	/**
+	 * Handle media list bulk compress.
+	 *
+	 * @param string $redirect_url Redirect URL.
+	 * @param string $action       Action.
+	 * @param array  $post_ids     IDs.
+	 * @return string
+	 */
+	public function handle_bulk_actions( $redirect_url, $action, $post_ids ) {
+		if ( 'wsic_compress' !== $action ) {
+			return $redirect_url;
+		}
+
+		if ( ! current_user_can( 'upload_files' ) ) {
+			return $redirect_url;
+		}
+
+		$batch     = WSIC_Batch_Optimizer::instance();
+		$success   = 0;
+		$failed    = 0;
+		$skipped   = 0;
+
+		foreach ( $post_ids as $post_id ) {
+			$post_id = (int) $post_id;
+			if ( ! wp_attachment_is_image( $post_id ) ) {
+				$skipped++;
+				continue;
+			}
+
+			$mime = get_post_mime_type( $post_id );
+			if ( ! in_array( $mime, WSIC_Validator::ALLOWED_MIMES, true ) ) {
+				$skipped++;
+				continue;
+			}
+
+			$result = $batch->process_attachment( $post_id );
+			if ( is_wp_error( $result ) ) {
+				$failed++;
+			} else {
+				$success++;
+			}
+		}
+
+		return add_query_arg(
+			array(
+				'wsic_bulk'    => 1,
+				'wsic_ok'      => $success,
+				'wsic_fail'    => $failed,
+				'wsic_skipped' => $skipped,
+			),
+			$redirect_url
+		);
+	}
+
+	/**
+	 * Show bulk compress admin notice.
+	 */
+	public function bulk_admin_notice() {
+		if ( empty( $_GET['wsic_bulk'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return;
+		}
+
+		$ok      = isset( $_GET['wsic_ok'] ) ? absint( $_GET['wsic_ok'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$fail    = isset( $_GET['wsic_fail'] ) ? absint( $_GET['wsic_fail'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$skipped = isset( $_GET['wsic_skipped'] ) ? absint( $_GET['wsic_skipped'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		echo '<div class="notice notice-success is-dismissible"><p>';
+		printf(
+			/* translators: 1: success, 2: failed, 3: skipped */
+			esc_html__( 'فشرده‌سازی گروهی: %1$d موفق، %2$d ناموفق، %3$d نادیده.', 'websila-image-compressor' ),
+			$ok,
+			$fail,
+			$skipped
+		);
+		echo '</p></div>';
+	}
+
+	/**
+	 * AJAX: compress a single attachment.
+	 */
+	public function ajax_compress_attachment() {
+		check_ajax_referer( 'wsic_admin_nonce', 'nonce' );
+
+		if ( ! current_user_can( 'upload_files' ) ) {
+			wp_send_json_error( array( 'message' => __( 'دسترسی غیرمجاز.', 'websila-image-compressor' ) ) );
+		}
+
+		$attachment_id = isset( $_POST['attachment_id'] ) ? absint( $_POST['attachment_id'] ) : 0;
+		if ( ! $attachment_id || ! wp_attachment_is_image( $attachment_id ) ) {
+			wp_send_json_error( array( 'message' => __( 'شناسه تصویر نامعتبر است.', 'websila-image-compressor' ) ) );
+		}
+
+		$result = WSIC_Batch_Optimizer::instance()->process_attachment( $attachment_id );
+		if ( is_wp_error( $result ) ) {
+			wp_send_json_error( array( 'message' => $result->get_error_message() ) );
+		}
+
+		$processed = (int) get_post_meta( $attachment_id, '_wsic_processed', true );
+		$paths     = get_post_meta( $attachment_id, '_wsic_paths', true );
+		$formats   = array();
+
+		if ( is_array( $paths ) ) {
+			if ( ! empty( $paths['webp'] ) && file_exists( $paths['webp'] ) ) {
+				$formats[] = 'WebP';
+			}
+			if ( ! empty( $paths['avif'] ) && file_exists( $paths['avif'] ) ) {
+				$formats[] = 'AVIF';
+			}
+		}
+
+		wp_send_json_success(
+			array(
+				'message'   => __( 'تصویر با موفقیت فشرده شد.', 'websila-image-compressor' ),
+				'processed' => $processed ? wp_date( 'Y/m/d H:i', $processed ) : '',
+				'formats'   => $formats,
+			)
+		);
+	}
+
+	/**
+	 * Enqueue styles/scripts on media screens.
 	 *
 	 * @param string $hook Hook.
 	 */
-	public function enqueue_styles( $hook ) {
-		if ( 'upload.php' !== $hook ) {
+	public function enqueue_assets( $hook ) {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		$is_media_list = ( 'upload.php' === $hook );
+		$is_attachment = $screen && 'attachment' === $screen->post_type && in_array( $hook, array( 'post.php', 'post-new.php' ), true );
+
+		if ( ! $is_media_list && ! $is_attachment ) {
 			return;
 		}
 
@@ -170,6 +382,37 @@ class WSIC_Media_Library {
 			WSIC_PLUGIN_URL . 'admin/css/admin.css',
 			array(),
 			WSIC_VERSION
+		);
+
+		wp_enqueue_script(
+			'wsic-admin',
+			WSIC_PLUGIN_URL . 'admin/js/admin.js',
+			array( 'jquery' ),
+			WSIC_VERSION,
+			true
+		);
+
+		wp_localize_script(
+			'wsic-admin',
+			'wsicAdmin',
+			array(
+				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+				'nonce'   => wp_create_nonce( 'wsic_admin_nonce' ),
+				'batchNonce' => wp_create_nonce( 'wsic_batch_nonce' ),
+				'i18n'    => array(
+					'starting'         => __( 'در حال شروع...', 'websila-image-compressor' ),
+					'processing'       => __( 'در حال پردازش...', 'websila-image-compressor' ),
+					'completed'        => __( 'پردازش کامل شد!', 'websila-image-compressor' ),
+					'stopped'          => __( 'پردازش متوقف شد.', 'websila-image-compressor' ),
+					'error'            => __( 'خطا در پردازش.', 'websila-image-compressor' ),
+					'confirmStop'      => __( 'آیا مطمئن هستید که می‌خواهید پردازش را متوقف کنید؟', 'websila-image-compressor' ),
+					'compressing'      => __( 'در حال فشرده‌سازی...', 'websila-image-compressor' ),
+					'compressDone'     => __( 'فشرده‌سازی انجام شد.', 'websila-image-compressor' ),
+					'confirmDeleteWebp'=> __( 'همه فایل‌های WebP تولیدشده حذف شوند؟ این عمل برگشت‌پذیر نیست.', 'websila-image-compressor' ),
+					'confirmDeleteAvif'=> __( 'همه فایل‌های AVIF تولیدشده حذف شوند؟ این عمل برگشت‌پذیر نیست.', 'websila-image-compressor' ),
+					'deleting'         => __( 'در حال حذف...', 'websila-image-compressor' ),
+				),
+			)
 		);
 	}
 }

@@ -125,15 +125,21 @@ class WSIC_Admin {
 			'wsic-admin',
 			'wsicAdmin',
 			array(
-				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
-				'nonce'   => wp_create_nonce( 'wsic_batch_nonce' ),
-				'i18n'    => array(
-					'starting'    => __( 'در حال شروع...', 'websila-image-compressor' ),
-					'processing'  => __( 'در حال پردازش...', 'websila-image-compressor' ),
-					'completed'   => __( 'پردازش کامل شد!', 'websila-image-compressor' ),
-					'stopped'     => __( 'پردازش متوقف شد.', 'websila-image-compressor' ),
-					'error'       => __( 'خطا در پردازش.', 'websila-image-compressor' ),
-					'confirmStop' => __( 'آیا مطمئن هستید که می‌خواهید پردازش را متوقف کنید؟', 'websila-image-compressor' ),
+				'ajaxUrl'    => admin_url( 'admin-ajax.php' ),
+				'nonce'      => wp_create_nonce( 'wsic_admin_nonce' ),
+				'batchNonce' => wp_create_nonce( 'wsic_batch_nonce' ),
+				'i18n'       => array(
+					'starting'          => __( 'در حال شروع...', 'websila-image-compressor' ),
+					'processing'        => __( 'در حال پردازش...', 'websila-image-compressor' ),
+					'completed'         => __( 'پردازش کامل شد!', 'websila-image-compressor' ),
+					'stopped'           => __( 'پردازش متوقف شد.', 'websila-image-compressor' ),
+					'error'             => __( 'خطا در پردازش.', 'websila-image-compressor' ),
+					'confirmStop'       => __( 'آیا مطمئن هستید که می‌خواهید پردازش را متوقف کنید؟', 'websila-image-compressor' ),
+					'compressing'       => __( 'در حال فشرده‌سازی...', 'websila-image-compressor' ),
+					'compressDone'      => __( 'فشرده‌سازی انجام شد.', 'websila-image-compressor' ),
+					'confirmDeleteWebp' => __( 'همه فایل‌های WebP تولیدشده حذف شوند؟ این عمل برگشت‌پذیر نیست.', 'websila-image-compressor' ),
+					'confirmDeleteAvif' => __( 'همه فایل‌های AVIF تولیدشده حذف شوند؟ این عمل برگشت‌پذیر نیست.', 'websila-image-compressor' ),
+					'deleting'          => __( 'در حال حذف...', 'websila-image-compressor' ),
 				),
 			)
 		);

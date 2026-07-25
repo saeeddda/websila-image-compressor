@@ -1,0 +1,259 @@
+<?php
+/**
+ * Bulk deletion of generated WebP / AVIF sidecars.
+ *
+ * @package WebsilaImageCompressor
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Class WSIC_Format_Cleaner
+ */
+class WSIC_Format_Cleaner {
+
+	/**
+	 * Singleton instance.
+	 *
+	 * @var WSIC_Format_Cleaner|null
+	 */
+	private static $instance = null;
+
+	/**
+	 * Logger instance.
+	 *
+	 * @var WSIC_Logger
+	 */
+	private $logger;
+
+	/**
+	 * Get singleton instance.
+	 *
+	 * @return WSIC_Format_Cleaner
+	 */
+	public static function instance() {
+		if ( null === self::$instance ) {
+			self::$instance = new self();
+		}
+		return self::$instance;
+	}
+
+	/**
+	 * Constructor.
+	 */
+	private function __construct() {
+		$this->logger = WSIC_Logger::instance();
+
+		add_action( 'wp_ajax_wsic_delete_format_files', array( $this, 'ajax_delete_format_files' ) );
+	}
+
+	/**
+	 * Delete all generated files for a format.
+	 *
+	 * @param string $format webp|avif.
+	 * @return array{deleted:int,attachments:int,errors:int}
+	 */
+	public function delete_format_files( $format ) {
+		$format = sanitize_key( $format );
+		if ( ! in_array( $format, array( 'webp', 'avif' ), true ) ) {
+			return array(
+				'deleted'     => 0,
+				'attachments' => 0,
+				'errors'      => 1,
+			);
+		}
+
+		$meta_key = 'avif' === $format ? 'wsic_avif' : 'wsic_webp';
+		$path_key = $format;
+		$deleted  = 0;
+		$touched  = 0;
+		$errors   = 0;
+
+		$query = new WP_Query(
+			array(
+				'post_type'      => 'attachment',
+				'post_status'    => 'inherit',
+				'post_mime_type' => 'image',
+				'posts_per_page' => -1,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+			)
+		);
+
+		foreach ( $query->posts as $attachment_id ) {
+			$attachment_id = (int) $attachment_id;
+			$file_deleted  = false;
+
+			$paths = get_post_meta( $attachment_id, '_wsic_paths', true );
+			if ( is_array( $paths ) && ! empty( $paths[ $path_key ] ) && file_exists( $paths[ $path_key ] ) ) {
+				wp_delete_file( $paths[ $path_key ] );
+				if ( ! file_exists( $paths[ $path_key ] ) ) {
+					$deleted++;
+					$file_deleted = true;
+				} else {
+					$errors++;
+				}
+				unset( $paths[ $path_key ] );
+				update_post_meta( $attachment_id, '_wsic_paths', $paths );
+			}
+
+			$metadata = wp_get_attachment_metadata( $attachment_id );
+			if ( is_array( $metadata ) ) {
+				$upload_dir = wp_upload_dir();
+				$base_dir   = trailingslashit( $upload_dir['basedir'] );
+				$main_dir   = ! empty( $metadata['file'] ) ? dirname( $metadata['file'] ) : '';
+
+				if ( ! empty( $metadata[ $meta_key ] ) ) {
+					$candidate = $this->resolve_sidecar_path( $attachment_id, $metadata[ $meta_key ], $base_dir, $main_dir );
+					if ( $candidate && file_exists( $candidate ) ) {
+						wp_delete_file( $candidate );
+						if ( ! file_exists( $candidate ) ) {
+							if ( ! $file_deleted ) {
+								$deleted++;
+								$file_deleted = true;
+							}
+						} else {
+							$errors++;
+						}
+					}
+					unset( $metadata[ $meta_key ] );
+				}
+
+				if ( ! empty( $metadata['sizes'] ) && is_array( $metadata['sizes'] ) ) {
+					foreach ( $metadata['sizes'] as $size_name => $size_data ) {
+						if ( empty( $size_data[ $meta_key ] ) ) {
+							continue;
+						}
+
+						$candidate = $base_dir . $main_dir . '/' . $size_data[ $meta_key ];
+						if ( file_exists( $candidate ) ) {
+							wp_delete_file( $candidate );
+							if ( ! file_exists( $candidate ) ) {
+								$deleted++;
+								$file_deleted = true;
+							} else {
+								$errors++;
+							}
+						}
+						unset( $metadata['sizes'][ $size_name ][ $meta_key ] );
+					}
+				}
+
+				// Fallback: sibling of original + thumbnails by extension swap.
+				$original = get_attached_file( $attachment_id );
+				if ( $original ) {
+					$sidecar = preg_replace( '/\.[^.]+$/', '.' . $format, $original );
+					if ( $sidecar && file_exists( $sidecar ) ) {
+						wp_delete_file( $sidecar );
+						if ( ! file_exists( $sidecar ) ) {
+							if ( ! $file_deleted ) {
+								$deleted++;
+								$file_deleted = true;
+							}
+						} else {
+							$errors++;
+						}
+					}
+
+					if ( ! empty( $metadata['sizes'] ) ) {
+						foreach ( $metadata['sizes'] as $size_data ) {
+							if ( empty( $size_data['file'] ) ) {
+								continue;
+							}
+							$thumb   = $base_dir . $main_dir . '/' . $size_data['file'];
+							$sidecar = preg_replace( '/\.[^.]+$/', '.' . $format, $thumb );
+							if ( $sidecar && file_exists( $sidecar ) ) {
+								wp_delete_file( $sidecar );
+								if ( ! file_exists( $sidecar ) ) {
+									$deleted++;
+									$file_deleted = true;
+								} else {
+									$errors++;
+								}
+							}
+						}
+					}
+				}
+
+				wp_update_attachment_metadata( $attachment_id, $metadata );
+			}
+
+			if ( $file_deleted ) {
+				$touched++;
+			}
+		}
+
+		$this->logger->info(
+			'Format cleanup',
+			sprintf( 'Deleted %s files: %d (attachments touched: %d, errors: %d)', strtoupper( $format ), $deleted, $touched, $errors ),
+			array(
+				'format'      => $format,
+				'deleted'     => $deleted,
+				'attachments' => $touched,
+				'errors'      => $errors,
+				'step'        => 'cleanup',
+			)
+		);
+
+		return array(
+			'deleted'     => $deleted,
+			'attachments' => $touched,
+			'errors'      => $errors,
+		);
+	}
+
+	/**
+	 * Resolve sidecar path from metadata basename or relative path.
+	 *
+	 * @param int    $attachment_id Attachment ID.
+	 * @param string $name          Basename or path.
+	 * @param string $base_dir      Uploads basedir.
+	 * @param string $main_dir      Relative dir.
+	 * @return string|false
+	 */
+	private function resolve_sidecar_path( $attachment_id, $name, $base_dir, $main_dir ) {
+		unset( $attachment_id );
+
+		if ( file_exists( $name ) ) {
+			return $name;
+		}
+
+		$candidate = $base_dir . $main_dir . '/' . $name;
+		if ( file_exists( $candidate ) ) {
+			return $candidate;
+		}
+
+		return false;
+	}
+
+	/**
+	 * AJAX handler for deleting format files.
+	 */
+	public function ajax_delete_format_files() {
+		check_ajax_referer( 'wsic_admin_nonce', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'دسترسی غیرمجاز.', 'websila-image-compressor' ) ) );
+		}
+
+		$format = isset( $_POST['format'] ) ? sanitize_key( wp_unslash( $_POST['format'] ) ) : '';
+		if ( ! in_array( $format, array( 'webp', 'avif' ), true ) ) {
+			wp_send_json_error( array( 'message' => __( 'فرمت نامعتبر است.', 'websila-image-compressor' ) ) );
+		}
+
+		$result = $this->delete_format_files( $format );
+
+		wp_send_json_success(
+			array(
+				'message' => sprintf(
+					/* translators: 1: format, 2: deleted files, 3: attachments */
+					__( 'فایل‌های %1$s حذف شدند: %2$d فایل از %3$d تصویر.', 'websila-image-compressor' ),
+					strtoupper( $format ),
+					(int) $result['deleted'],
+					(int) $result['attachments']
+				),
+				'result'  => $result,
+			)
+		);
+	}
+}

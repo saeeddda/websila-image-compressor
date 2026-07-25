@@ -334,6 +334,23 @@
 	max-height: 240px;
 }
 
+.wsic-metabox .wsic-metabox-message {
+	margin: 8px 0 0;
+	font-size: 12px;
+}
+
+.wsic-metabox .wsic-metabox-message.success {
+	color: #00a32a;
+}
+
+.wsic-metabox .wsic-metabox-message.error {
+	color: #d63638;
+}
+
+.wsic-warning {
+	color: #d63638;
+}
+
 @media (max-width: 782px) {
 	.wsic-stats-grid {
 		grid-template-columns: repeat(2, 1fr);

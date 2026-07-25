@@ -95,14 +95,14 @@ class WSIC_Image_Processor {
 				}
 			}
 
-			if ( $this->settings->get( 'webp_enabled', true ) && $this->supports_webp() ) {
+			$alt_format = $this->settings->get( 'alt_format', 'webp' );
+
+			if ( 'webp' === $alt_format && $this->supports_webp() ) {
 				$webp_path = $this->safe_generate_webp( $file_path, $errors );
 				if ( $webp_path ) {
 					$generated['webp'] = $webp_path;
 				}
-			}
-
-			if ( $this->settings->get( 'avif_enabled', true ) && $this->supports_avif() ) {
+			} elseif ( 'avif' === $alt_format && $this->supports_avif() ) {
 				$avif_path = $this->safe_generate_avif( $file_path, $errors );
 				if ( $avif_path ) {
 					$generated['avif'] = $avif_path;

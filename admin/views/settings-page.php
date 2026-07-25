@@ -8,6 +8,8 @@
  */
 
 defined( 'ABSPATH' ) || exit;
+
+$alt_format = $settings['alt_format'] ?? 'webp';
 ?>
 <div class="wrap wsic-wrap">
 	<h1><?php esc_html_e( 'تنظیمات Image Compressor', 'websila-image-compressor' ); ?></h1>
@@ -73,33 +75,86 @@ defined( 'ABSPATH' ) || exit;
 			</div>
 
 			<div class="wsic-card">
-				<h2><?php esc_html_e( 'فرمت‌های خروجی', 'websila-image-compressor' ); ?></h2>
+				<h2><?php esc_html_e( 'فرمت جایگزین', 'websila-image-compressor' ); ?></h2>
 				<table class="form-table">
 					<tr>
-						<th scope="row"><?php esc_html_e( 'WebP', 'websila-image-compressor' ); ?></th>
+						<th scope="row"><?php esc_html_e( 'تولید فرمت', 'websila-image-compressor' ); ?></th>
 						<td>
-							<label>
-								<input type="checkbox" name="wsic[webp_enabled]" value="1" <?php checked( $settings['webp_enabled'] ); ?> <?php disabled( ! $processor->supports_webp() ); ?>>
-								<?php esc_html_e( 'تولید نسخه WebP', 'websila-image-compressor' ); ?>
-							</label>
+							<fieldset>
+								<label style="display:block;margin-bottom:6px;">
+									<input type="radio" name="wsic[alt_format]" value="webp" <?php checked( $alt_format, 'webp' ); ?> <?php disabled( ! $processor->supports_webp() ); ?>>
+									<?php esc_html_e( 'WebP (پیشنهادی)', 'websila-image-compressor' ); ?>
+								</label>
+								<label style="display:block;margin-bottom:6px;">
+									<input type="radio" name="wsic[alt_format]" value="avif" <?php checked( $alt_format, 'avif' ); ?> <?php disabled( ! $processor->supports_avif() ); ?>>
+									<?php esc_html_e( 'AVIF', 'websila-image-compressor' ); ?>
+								</label>
+								<label style="display:block;">
+									<input type="radio" name="wsic[alt_format]" value="none" <?php checked( $alt_format, 'none' ); ?>>
+									<?php esc_html_e( 'بدون فرمت جایگزین — فقط فشرده‌سازی فایل اصلی', 'websila-image-compressor' ); ?>
+								</label>
+							</fieldset>
+							<p class="description"><?php esc_html_e( 'فقط یکی از فرمت‌ها تولید می‌شود. پیش‌فرض: WebP.', 'websila-image-compressor' ); ?></p>
 							<?php if ( ! $processor->supports_webp() ) : ?>
 								<p class="description wsic-warning"><?php esc_html_e( 'سرور از WebP پشتیبانی نمی‌کند.', 'websila-image-compressor' ); ?></p>
 							<?php endif; ?>
-						</td>
-					</tr>
-					<tr>
-						<th scope="row"><?php esc_html_e( 'AVIF', 'websila-image-compressor' ); ?></th>
-						<td>
-							<label>
-								<input type="checkbox" name="wsic[avif_enabled]" value="1" <?php checked( $settings['avif_enabled'] ); ?> <?php disabled( ! $processor->supports_avif() ); ?>>
-								<?php esc_html_e( 'تولید نسخه AVIF', 'websila-image-compressor' ); ?>
-							</label>
 							<?php if ( ! $processor->supports_avif() ) : ?>
 								<p class="description wsic-warning"><?php esc_html_e( 'سرور از AVIF پشتیبانی نمی‌کند.', 'websila-image-compressor' ); ?></p>
 							<?php endif; ?>
 						</td>
 					</tr>
 				</table>
+			</div>
+
+			<div class="wsic-card">
+				<h2><?php esc_html_e( 'نمایش در سایت', 'websila-image-compressor' ); ?></h2>
+				<table class="form-table">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'سرو فرمت مدرن', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="wsic[serve_modern_format]" value="1" <?php checked( ! empty( $settings['serve_modern_format'] ) ); ?>>
+								<?php esc_html_e( 'نمایش خودکار تصاویر با فرمت انتخاب‌شده (WebP یا AVIF) در سایت', 'websila-image-compressor' ); ?>
+							</label>
+							<p class="description"><?php esc_html_e( 'اگر فایل جایگزین کنار تصویر اصلی وجود داشته باشد، در frontend استفاده می‌شود.', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Picture Fallback', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="wsic[picture_fallback]" value="1" <?php checked( ! empty( $settings['picture_fallback'] ) ); ?>>
+								<?php esc_html_e( 'استفاده از تگ picture با fallback به تصویر اصلی فشرده‌شده', 'websila-image-compressor' ); ?>
+							</label>
+							<p class="description"><?php esc_html_e( 'اگر مرورگر فرمت مدرن را پشتیبانی نکند، همان JPG/PNG فشرده نمایش داده می‌شود. پیشنهاد می‌شود فعال باشد.', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+				</table>
+			</div>
+
+			<div class="wsic-card">
+				<h2><?php esc_html_e( 'حذف فایل‌های تولیدشده', 'websila-image-compressor' ); ?></h2>
+				<table class="form-table">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'حذف WebP', 'websila-image-compressor' ); ?></th>
+						<td>
+							<button type="button" class="button wsic-delete-format" data-format="webp">
+								<?php esc_html_e( 'حذف همه فایل‌های WebP', 'websila-image-compressor' ); ?>
+							</button>
+							<p class="description"><?php esc_html_e( 'فقط فایل‌های .webp تولیدشده توسط افزونه حذف می‌شوند؛ فایل اصلی دست‌نخورده می‌ماند.', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'حذف AVIF', 'websila-image-compressor' ); ?></th>
+						<td>
+							<button type="button" class="button wsic-delete-format" data-format="avif">
+								<?php esc_html_e( 'حذف همه فایل‌های AVIF', 'websila-image-compressor' ); ?>
+							</button>
+							<p class="description"><?php esc_html_e( 'فقط فایل‌های .avif تولیدشده توسط افزونه حذف می‌شوند؛ فایل اصلی دست‌نخورده می‌ماند.', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+				</table>
+				<div id="wsic-cleanup-message" class="wsic-message" style="display:none;"></div>
 			</div>
 
 			<div class="wsic-card">
@@ -125,9 +180,9 @@ defined( 'ABSPATH' ) || exit;
 						<td>
 							<label>
 								<input type="checkbox" name="wsic[delete_original]" value="1" <?php checked( $settings['delete_original'] ); ?>>
-								<?php esc_html_e( 'حذف فایل اصلی پس از تولید WebP', 'websila-image-compressor' ); ?>
+								<?php esc_html_e( 'حذف فایل اصلی پس از تولید فرمت جایگزین', 'websila-image-compressor' ); ?>
 							</label>
-							<p class="description"><?php esc_html_e( 'پیش‌فرض: فایل اصلی حفظ می‌شود.', 'websila-image-compressor' ); ?></p>
+							<p class="description"><?php esc_html_e( 'پیش‌فرض: فایل اصلی حفظ می‌شود. با فعال بودن Picture Fallback معمولاً نباید این گزینه را روشن کنید.', 'websila-image-compressor' ); ?></p>
 						</td>
 					</tr>
 				</table>

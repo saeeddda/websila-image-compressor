@@ -51,6 +51,8 @@ class WSIC_Plugin {
 		require_once WSIC_PLUGIN_DIR . 'includes/class-upload-handler.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-batch-optimizer.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-media-library.php';
+		require_once WSIC_PLUGIN_DIR . 'includes/class-frontend-delivery.php';
+		require_once WSIC_PLUGIN_DIR . 'includes/class-format-cleaner.php';
 
 		if ( is_admin() ) {
 			require_once WSIC_PLUGIN_DIR . 'admin/class-admin.php';
@@ -72,6 +74,8 @@ class WSIC_Plugin {
 		WSIC_Upload_Handler::instance();
 		WSIC_Batch_Optimizer::instance();
 		WSIC_Media_Library::instance();
+		WSIC_Frontend_Delivery::instance();
+		WSIC_Format_Cleaner::instance();
 
 		if ( is_admin() ) {
 			WSIC_Admin::instance();

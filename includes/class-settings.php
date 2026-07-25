@@ -53,8 +53,9 @@ class WSIC_Settings {
 			'jpeg_quality'         => 82,
 			'webp_quality'         => 82,
 			'avif_quality'         => 65,
-			'webp_enabled'         => true,
-			'avif_enabled'         => true,
+			'alt_format'           => 'webp',
+			'serve_modern_format'  => false,
+			'picture_fallback'     => true,
 			'exif_removal_enabled' => true,
 			'delete_original'      => false,
 			'max_file_size'        => 15 * 1024 * 1024,
@@ -76,12 +77,62 @@ class WSIC_Settings {
 	 */
 	public function get_all() {
 		if ( null === $this->settings ) {
+			$stored         = get_option( self::OPTION_KEY, array() );
 			$this->settings = wp_parse_args(
-				get_option( self::OPTION_KEY, array() ),
+				is_array( $stored ) ? $stored : array(),
 				self::get_defaults()
 			);
+			$this->settings = $this->migrate_legacy_format_flags( $this->settings, is_array( $stored ) ? $stored : array() );
 		}
 		return $this->settings;
+	}
+
+	/**
+	 * Migrate old webp_enabled/avif_enabled checkboxes to exclusive alt_format.
+	 *
+	 * @param array $settings Merged settings.
+	 * @param array $stored   Raw stored option.
+	 * @return array
+	 */
+	private function migrate_legacy_format_flags( array $settings, array $stored ) {
+		if ( isset( $stored['alt_format'] ) ) {
+			return $settings;
+		}
+
+		if ( ! array_key_exists( 'webp_enabled', $stored ) && ! array_key_exists( 'avif_enabled', $stored ) ) {
+			return $settings;
+		}
+
+		$webp = ! empty( $stored['webp_enabled'] );
+		$avif = ! empty( $stored['avif_enabled'] );
+
+		if ( $webp ) {
+			$settings['alt_format'] = 'webp';
+		} elseif ( $avif ) {
+			$settings['alt_format'] = 'avif';
+		} else {
+			$settings['alt_format'] = 'none';
+		}
+
+		return $settings;
+	}
+
+	/**
+	 * Whether WebP generation is selected.
+	 *
+	 * @return bool
+	 */
+	public function is_webp_selected() {
+		return 'webp' === $this->get( 'alt_format', 'webp' );
+	}
+
+	/**
+	 * Whether AVIF generation is selected.
+	 *
+	 * @return bool
+	 */
+	public function is_avif_selected() {
+		return 'avif' === $this->get( 'alt_format', 'webp' );
 	}
 
 	/**
@@ -124,8 +175,12 @@ class WSIC_Settings {
 		$output['jpeg_quality']         = min( 100, max( 1, absint( $input['jpeg_quality'] ?? 82 ) ) );
 		$output['webp_quality']         = min( 100, max( 1, absint( $input['webp_quality'] ?? 82 ) ) );
 		$output['avif_quality']         = min( 100, max( 1, absint( $input['avif_quality'] ?? 65 ) ) );
-		$output['webp_enabled']         = ! empty( $input['webp_enabled'] );
-		$output['avif_enabled']         = ! empty( $input['avif_enabled'] );
+
+		$alt_format = sanitize_key( $input['alt_format'] ?? 'webp' );
+		$output['alt_format'] = in_array( $alt_format, array( 'webp', 'avif', 'none' ), true ) ? $alt_format : 'webp';
+
+		$output['serve_modern_format']  = ! empty( $input['serve_modern_format'] );
+		$output['picture_fallback']     = ! empty( $input['picture_fallback'] );
 		$output['exif_removal_enabled'] = ! empty( $input['exif_removal_enabled'] );
 		$output['delete_original']      = ! empty( $input['delete_original'] );
 		$output['max_file_size']        = absint( $input['max_file_size'] ?? 15 * 1024 * 1024 );

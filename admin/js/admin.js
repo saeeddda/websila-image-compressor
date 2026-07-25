@@ -1,6 +1,14 @@
 (function ($) {
 	'use strict';
 
+	function batchNonce() {
+		return (window.wsicAdmin && (wsicAdmin.batchNonce || wsicAdmin.nonce)) || '';
+	}
+
+	function adminNonce() {
+		return (window.wsicAdmin && wsicAdmin.nonce) || '';
+	}
+
 	var BatchOptimizer = {
 		running: false,
 		stopped: false,
@@ -42,7 +50,7 @@
 
 			$.post(wsicAdmin.ajaxUrl, {
 				action: 'wsic_start_batch',
-				nonce: wsicAdmin.nonce
+				nonce: batchNonce()
 			})
 				.done(function (response) {
 					if (response.success) {
@@ -65,7 +73,7 @@
 
 			$.post(wsicAdmin.ajaxUrl, {
 				action: 'wsic_process_batch',
-				nonce: wsicAdmin.nonce
+				nonce: batchNonce()
 			})
 				.done(function (response) {
 					if (!response.success) {
@@ -95,7 +103,7 @@
 
 			$.post(wsicAdmin.ajaxUrl, {
 				action: 'wsic_stop_batch',
-				nonce: wsicAdmin.nonce
+				nonce: batchNonce()
 			})
 				.done(function () {
 					self.resetUI();
@@ -135,9 +143,93 @@
 		}
 	};
 
+	var FormatCleaner = {
+		init: function () {
+			var self = this;
+			$(document).on('click', '.wsic-delete-format', function () {
+				var format = $(this).data('format');
+				var confirmMsg = format === 'avif'
+					? wsicAdmin.i18n.confirmDeleteAvif
+					: wsicAdmin.i18n.confirmDeleteWebp;
+
+				if (!confirm(confirmMsg)) {
+					return;
+				}
+
+				var $btn = $(this);
+				var $msg = $('#wsic-cleanup-message');
+				$btn.prop('disabled', true);
+				$msg.removeClass('success error').addClass('success').text(wsicAdmin.i18n.deleting).show();
+
+				$.post(wsicAdmin.ajaxUrl, {
+					action: 'wsic_delete_format_files',
+					nonce: adminNonce(),
+					format: format
+				})
+					.done(function (response) {
+						if (response.success) {
+							$msg.removeClass('error').addClass('success').text(response.data.message).show();
+						} else {
+							$msg.removeClass('success').addClass('error')
+								.text(response.data && response.data.message ? response.data.message : wsicAdmin.i18n.error)
+								.show();
+						}
+					})
+					.fail(function () {
+						$msg.removeClass('success').addClass('error').text(wsicAdmin.i18n.error).show();
+					})
+					.always(function () {
+						$btn.prop('disabled', false);
+					});
+			});
+		}
+	};
+
+	var SingleCompress = {
+		init: function () {
+			$(document).on('click', '.wsic-compress-single', function () {
+				var $btn = $(this);
+				var $box = $btn.closest('.wsic-metabox');
+				var $msg = $box.find('.wsic-metabox-message');
+				var attachmentId = $box.data('attachment-id');
+
+				$btn.prop('disabled', true);
+				$msg.removeClass('success error').addClass('success').text(wsicAdmin.i18n.compressing).show();
+
+				$.post(wsicAdmin.ajaxUrl, {
+					action: 'wsic_compress_attachment',
+					nonce: adminNonce(),
+					attachment_id: attachmentId
+				})
+					.done(function (response) {
+						if (response.success) {
+							var text = response.data.message || wsicAdmin.i18n.compressDone;
+							if (response.data.formats && response.data.formats.length) {
+								text += ' (' + response.data.formats.join(', ') + ')';
+							}
+							$msg.removeClass('error').addClass('success').text(text).show();
+							$btn.text(wsicAdmin.i18n.compressDone);
+						} else {
+							$msg.removeClass('success').addClass('error')
+								.text(response.data && response.data.message ? response.data.message : wsicAdmin.i18n.error)
+								.show();
+						}
+					})
+					.fail(function () {
+						$msg.removeClass('success').addClass('error').text(wsicAdmin.i18n.error).show();
+					})
+					.always(function () {
+						$btn.prop('disabled', false);
+					});
+			});
+		}
+	};
+
 	$(document).ready(function () {
 		if ($('#wsic-start-batch').length) {
 			BatchOptimizer.init();
 		}
+		FormatCleaner.init();
+		SingleCompress.init();
 	});
 })(jQuery);

@@ -372,20 +372,23 @@ class WSIC_Upload_Handler {
 	}
 
 	/**
-	 * Replace original with WebP if delete_original is enabled.
+	 * Replace original with modern format if delete_original is enabled.
 	 *
 	 * @param array $upload Upload array.
 	 * @param array $result Processing result.
 	 */
 	private function maybe_replace_with_webp( array &$upload, array $result ) {
-		if ( empty( $result['paths']['webp'] ) ) {
+		$alt = $this->settings->get( 'alt_format', 'webp' );
+		$key = in_array( $alt, array( 'webp', 'avif' ), true ) ? $alt : 'webp';
+
+		if ( empty( $result['paths'][ $key ] ) ) {
 			return;
 		}
 
 		$original = $result['paths']['original'];
-		$webp     = $result['paths']['webp'];
+		$modern   = $result['paths'][ $key ];
 
-		if ( file_exists( $original ) && file_exists( $webp ) ) {
+		if ( file_exists( $original ) && file_exists( $modern ) ) {
 			wp_delete_file( $original );
 		}
 	}
