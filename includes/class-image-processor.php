@@ -190,6 +190,9 @@ class WSIC_Image_Processor {
 	/**
 	 * Generate WebP version of an image.
 	 *
+	 * Uses Imagick/GD directly so palette (indexed) PNGs are converted to
+	 * truecolor first — GD's imagewebp() fatals on palette images.
+	 *
 	 * @param string $file_path Source file path.
 	 * @return string|false WebP file path or false on failure.
 	 */
@@ -199,21 +202,75 @@ class WSIC_Image_Processor {
 		}
 
 		$webp_path = preg_replace( '/\.[^.]+$/', '.webp', $file_path );
+		$quality   = (int) $this->settings->get( 'webp_quality', 82 );
 
-		$editor = wp_get_image_editor( $file_path );
-		if ( is_wp_error( $editor ) ) {
+		if ( $this->generate_webp_with_imagick( $file_path, $webp_path, $quality ) ) {
+			return $webp_path;
+		}
+
+		if ( $this->generate_webp_with_gd( $file_path, $webp_path, $quality ) ) {
+			return $webp_path;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Generate WebP using Imagick.
+	 *
+	 * @param string $source  Source path.
+	 * @param string $dest    Destination path.
+	 * @param int    $quality Compression quality.
+	 * @return bool
+	 */
+	private function generate_webp_with_imagick( $source, $dest, $quality ) {
+		if ( ! extension_loaded( 'imagick' ) || ! class_exists( 'Imagick' ) ) {
 			return false;
 		}
 
-		$quality = (int) $this->settings->get( 'webp_quality', 82 );
-		$editor->set_quality( $quality );
+		try {
+			$formats = Imagick::queryFormats( 'WEBP' );
+			if ( empty( $formats ) ) {
+				return false;
+			}
 
-		$saved = $editor->save( $webp_path, 'image/webp' );
-		if ( is_wp_error( $saved ) ) {
+			$imagick = new Imagick( $source );
+			$imagick->setImageFormat( 'WEBP' );
+			$imagick->setImageCompressionQuality( $quality );
+			$imagick->stripImage();
+			$result = $imagick->writeImage( $dest );
+			$imagick->destroy();
+
+			return $result && $this->is_valid_output_file( $dest );
+		} catch ( Exception $e ) {
+			return false;
+		}
+	}
+
+	/**
+	 * Generate WebP using GD, converting palette images to truecolor first.
+	 *
+	 * @param string $source  Source path.
+	 * @param string $dest    Destination path.
+	 * @param int    $quality Compression quality.
+	 * @return bool
+	 */
+	private function generate_webp_with_gd( $source, $dest, $quality ) {
+		if ( ! function_exists( 'imagewebp' ) ) {
 			return false;
 		}
 
-		return $saved['path'];
+		$image = $this->load_gd_image( $source );
+		if ( ! $image ) {
+			return false;
+		}
+
+		$this->ensure_gd_truecolor( $image );
+
+		$result = imagewebp( $image, $dest, $quality );
+		imagedestroy( $image );
+
+		return $result && $this->is_valid_output_file( $dest );
 	}
 
 	/**
@@ -228,12 +285,17 @@ class WSIC_Image_Processor {
 		}
 
 		$avif_path = preg_replace( '/\.[^.]+$/', '.avif', $file_path );
+		$quality   = (int) $this->settings->get( 'avif_quality', 65 );
 
 		if ( $this->generate_avif_with_imagick( $file_path, $avif_path ) ) {
 			return $avif_path;
 		}
 
-		return $this->generate_avif_with_editor( $file_path, $avif_path );
+		if ( $this->generate_avif_with_gd( $file_path, $avif_path, $quality ) ) {
+			return $avif_path;
+		}
+
+		return false;
 	}
 
 	/**
@@ -271,27 +333,82 @@ class WSIC_Image_Processor {
 	}
 
 	/**
-	 * Generate AVIF using WordPress image editor.
+	 * Generate AVIF using GD, converting palette images to truecolor first.
+	 *
+	 * @param string $source  Source path.
+	 * @param string $dest    Destination path.
+	 * @param int    $quality Compression quality.
+	 * @return bool
+	 */
+	private function generate_avif_with_gd( $source, $dest, $quality ) {
+		if ( ! function_exists( 'imageavif' ) ) {
+			return false;
+		}
+
+		$image = $this->load_gd_image( $source );
+		if ( ! $image ) {
+			return false;
+		}
+
+		$this->ensure_gd_truecolor( $image );
+
+		$result = imageavif( $image, $dest, $quality );
+		imagedestroy( $image );
+
+		return $result && $this->is_valid_output_file( $dest );
+	}
+
+	/**
+	 * Load an image into a GD resource from disk.
 	 *
 	 * @param string $source Source path.
-	 * @param string $dest   Destination path.
-	 * @return string|false
+	 * @return resource|\GdImage|false
 	 */
-	private function generate_avif_with_editor( $source, $dest ) {
-		$editor = wp_get_image_editor( $source );
-		if ( is_wp_error( $editor ) ) {
-			return false;
+	private function load_gd_image( $source ) {
+		$mime = wp_get_image_mime( $source );
+
+		switch ( $mime ) {
+			case 'image/jpeg':
+			case 'image/jpg':
+				return function_exists( 'imagecreatefromjpeg' ) ? @imagecreatefromjpeg( $source ) : false;
+			case 'image/png':
+				return function_exists( 'imagecreatefrompng' ) ? @imagecreatefrompng( $source ) : false;
+			case 'image/gif':
+				return function_exists( 'imagecreatefromgif' ) ? @imagecreatefromgif( $source ) : false;
+			case 'image/webp':
+				return function_exists( 'imagecreatefromwebp' ) ? @imagecreatefromwebp( $source ) : false;
+			default:
+				return false;
+		}
+	}
+
+	/**
+	 * Convert palette GD images to truecolor (required for WebP/AVIF).
+	 *
+	 * @param resource|\GdImage $image GD image.
+	 */
+	private function ensure_gd_truecolor( $image ) {
+		if ( function_exists( 'imageistruecolor' ) && ! imageistruecolor( $image ) ) {
+			imagepalettetotruecolor( $image );
 		}
 
-		$quality = (int) $this->settings->get( 'avif_quality', 65 );
-		$editor->set_quality( $quality );
-
-		$saved = $editor->save( $dest, 'image/avif' );
-		if ( is_wp_error( $saved ) ) {
-			return false;
+		if ( function_exists( 'imagealphablending' ) ) {
+			imagealphablending( $image, true );
 		}
 
-		return $saved['path'];
+		if ( function_exists( 'imagesavealpha' ) ) {
+			imagesavealpha( $image, true );
+		}
+	}
+
+	/**
+	 * Check that an output file exists and is non-empty.
+	 *
+	 * @param string $path File path.
+	 * @return bool
+	 */
+	private function is_valid_output_file( $path ) {
+		return file_exists( $path ) && filesize( $path ) > 0;
 	}
 
 	/**
