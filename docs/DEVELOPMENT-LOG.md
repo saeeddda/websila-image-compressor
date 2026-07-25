@@ -120,7 +120,7 @@ $filetype = wp_check_filetype_and_ext( $file_path, $filename );
 
 ### WebP/AVIF در frontend
 
-افزونه فایل‌های جایگزین را **می‌سازد** ولی **خودکار در HTML سرو نمی‌کند** — نیاز به توسعه جداگانه (Picture element / content filter) در صورت نیاز.
+در نسخه‌های بعدی پیاده‌سازی شد: سرو فرمت مدرن از طریق تنظیمات + تگ `<picture>` با Fallback. جزئیات در `FEATURES.md`.
 
 ---
 
@@ -130,9 +130,27 @@ $filetype = wp_check_filetype_and_ext( $file_path, $filename );
 
 ---
 
+## ۳ مرداد ۱۴۰۵ — مستند ویژگی‌ها و مقایسه
+
+### کارها
+
+1. **`docs/FEATURES.md`** — فهرست کامل ویژگی‌های افزونه + مقایسه با Imagify، Smush، ShortPixel و EWWW Image Optimizer
+2. انتقال فایل از ریشه پروژه به `docs/`
+3. **`docs/FAQ.md`** — هم‌راستاسازی با قابلیت‌های فعلی (سرو frontend، فرمت جایگزین انحصاری، Media Library، لاگ، Image Editor، حذف WebP/AVIF)
+4. به‌روزرسانی این لاگ توسعه
+
+### نکته نام‌گذاری در مقایسه
+
+«Imagick» اکستنشن PHP است؛ در جدول مقایسه افزونه **Imagify** به‌عنوان رقیب ابری شناخته‌شده آمده است. انتخاب موتور Imagick/GD همچنان از تنظیمات افزونه در دسترس است.
+
+---
+
 ## کارهای پیشنهادی آینده
 
-- [ ] سرو WebP/AVIF در frontend (فیلتر `wp_get_attachment_image` یا `<picture>`)
+- [x] سرو WebP/AVIF در frontend (فیلتر / `<picture>`)
+- [x] سیستم لاگ روزانه با سطح و retention
+- [x] یکپارچگی Media Library (ستون، متاباکس، bulk)
+- [x] مستند ویژگی‌ها و مقایسه (`FEATURES.md`)
 - [ ] Regenerate thumbnails برای سایزهای جدید قالب
-- [ ] لاگ خطاهای پردازش در batch (نمایش جزئیات تصاویر ناموفق)
+- [ ] لاگ خطاهای پردازش در batch (نمایش جزئیات تصاویر ناموفق در UI)
 - [ ] فایل POT برای ترجمه
