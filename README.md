@@ -2,6 +2,24 @@
 
 افزونه اختصاصی وردپرس برای بهینه‌سازی خودکار تصاویر قبل از ثبت در Media Library، با امکان صف پردازش، زمان‌بندی و سرو فرمت‌های مدرن در frontend.
 
+## AI / Developer docs
+
+قبل از هر تغییر کد، دستیار هوش مصنوعی و توسعه‌دهندگان باید این فایل‌ها را بخوانند:
+
+| File | Description |
+|------|-------------|
+| [`AGENTS.md`](AGENTS.md) | قوانین کار با AI (فایل مادر) — قبل از کدنویسی بخوانید |
+| [`.ai/PROJECT.md`](.ai/PROJECT.md) | معرفی پروژه، هدف و محدوده |
+| [`.ai/ARCHITECTURE.md`](.ai/ARCHITECTURE.md) | معماری، لایه‌ها و الگوها |
+| [`.ai/CLASSES.md`](.ai/CLASSES.md) | کلاس‌ها و منطق کسب‌وکار |
+| [`.ai/PAGES.md`](.ai/PAGES.md) | صفحات ادمین و نحوه افزودن صفحه جدید |
+| [`.ai/CONVENTIONS.md`](.ai/CONVENTIONS.md) | قوانین کدنویسی و نام‌گذاری |
+| [`.ai/TODO.md`](.ai/TODO.md) | کارهای باقی‌مانده / انجام‌شده |
+| [`.ai/CHANGES.md`](.ai/CHANGES.md) | تاریخچه تغییرات |
+| [`.ai/FEATURES.md`](.ai/FEATURES.md) | فهرست ویژگی‌ها و مقایسه با سایر افزونه‌ها |
+| [`.ai/REQUIREMENTS.md`](.ai/REQUIREMENTS.md) | نیازمندی‌های اصلی pipeline |
+| [`.ai/FAQ.md`](.ai/FAQ.md) | پرسش‌های متداول |
+
 ## ویژگی‌ها
 
 - **اعتبارسنجی آپلود** — بررسی MIME Type، فرمت، حجم و ابعاد تصویر
@@ -43,6 +61,8 @@
 
 ```
 websila-image-compressor/
+├── AGENTS.md                      # قوانین کار AI (فایل مادر)
+├── .ai/                           # دانش پروژه برای AI / توسعه‌دهنده
 ├── websila-image-compressor.php   # فایل اصلی افزونه
 ├── uninstall.php
 ├── includes/

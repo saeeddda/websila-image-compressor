@@ -1,0 +1,69 @@
+---
+name: changes
+description: >-
+  Project change history for Websila Image Compressor.
+  Append an entry after every meaningful create/edit/delete of files or features.
+---
+
+# Changes
+
+Format for every entry:
+
+```markdown
+## YYYY-MM-DD HH:mm — Short title
+
+- **Author:** Name
+- **Type:** created | edited | deleted | feature | fix | docs
+- **Summary:** One or two sentences on why / impact.
+- **Files:** `path`, `path` (optional)
+```
+
+---
+
+## 2026-07-25 12:31 — AI knowledge base (`.ai/`) and root agent guide
+
+- **Author:** Saeed Noori
+- **Type:** docs
+- **Summary:** Added English AI skill docs under `.ai/`, root `AGENTS.md` workflow rules, migrated former `docs/` content into `.ai/`, and linked everything from `README.md`. Removed obsolete `docs/` directory.
+- **Files:** `AGENTS.md`, `.ai/*`, `README.md`, `docs/` (deleted)
+
+## 2026-07-25 — Expanded dashboard reports
+
+- **Author:** Websila
+- **Type:** feature
+- **Summary:** Dashboard cards for media library, queue, active config, server/WP-Cron, and logs; clarified attachment vs file-level stats.
+- **Files:** `admin/views/dashboard-page.php`, `admin/class-admin.php`, `includes/class-batch-optimizer.php`, `includes/class-format-cleaner.php`
+
+## 2026-07-16 — Processing queue and scheduling
+
+- **Author:** Websila
+- **Type:** feature
+- **Summary:** Custom queue table, WP-Cron schedule by time/weekday, deferred upload mode, and full queue admin UI.
+- **Files:** `includes/class-queue.php`, `admin/views/queue-page.php`, settings + upload handler
+
+## 2026-07-05 — Feature docs and FAQ alignment
+
+- **Author:** Websila
+- **Type:** docs
+- **Summary:** Full feature list and competitor comparison; FAQ updated for frontend delivery, exclusive alt format, Media Library, logs, editor choice.
+- **Files:** (formerly `docs/FEATURES.md`, `docs/FAQ.md`)
+
+## 2026-07-05 — Initial plugin scaffold
+
+- **Author:** Websila
+- **Type:** created
+- **Summary:** Bootstrap, core pipeline, settings, dashboard batch AJAX, README, and `.gitignore` from `REQUIREMENTS.md`.
+- **Files:** plugin root, `includes/*`, `admin/*`
+
+## 2026-07-05 — Fix batch validator fatal error
+
+- **Author:** Websila
+- **Type:** fix
+- **Summary:** Replaced non-existent `wp_filetype_and_ext()` with `wp_check_filetype_and_ext()`.
+- **Files:** `includes/class-validator.php`
+
+---
+
+## Historical note
+
+Earlier narrative development notes lived in `docs/DEVELOPMENT-LOG.md` (Persian). That content is summarized above; keep **this file** as the canonical changelog going forward.

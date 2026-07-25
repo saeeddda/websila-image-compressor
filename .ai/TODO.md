@@ -1,0 +1,42 @@
+---
+name: todo
+description: >-
+  Remaining and planned work for Websila Image Compressor.
+  Mark items [x] when implemented; add new items when planning work.
+---
+
+# TODO
+
+## Done
+
+- [x] Core upload pipeline (validate → resize → EXIF → compress → alt format → thumbnails)
+- [x] Admin settings + dashboard batch optimizer
+- [x] Frontend WebP/AVIF delivery with `<picture>` fallback
+- [x] Daily file logging with level + retention
+- [x] Media Library column, metabox, and bulk compress
+- [x] Feature comparison doc (`FEATURES.md`)
+- [x] Processing queue + WP-Cron scheduling
+- [x] Expanded dashboard (library, queue, config, server, logs)
+- [x] Format cleaner (delete WebP / AVIF separately)
+- [x] Project AI knowledge base (`.ai/` + root `AGENTS.md`)
+
+## Planned
+
+- [ ] Regenerate thumbnails when theme registers new image sizes
+- [ ] Show failed batch/queue item details in admin UI (per-attachment errors)
+- [ ] Generate POT/PO translation files under `languages/`
+- [ ] True background processing outside the PHP request (e.g. Action Scheduler)
+- [ ] Optional PNG-without-transparency → JPEG conversion
+- [ ] Watermark support
+- [ ] Duplicate image detection
+- [ ] Object storage / CDN integrations
+- [ ] Per-role settings
+- [ ] Public API for other plugins
+
+## How to update
+
+When a planned item ships:
+
+1. Move or flip it to `- [x] ...` under **Done** (or keep under Planned with `[x]`).
+2. Add a [CHANGES.md](CHANGES.md) entry.
+3. Refresh the **Last sync** section in root `AGENTS.md`.
