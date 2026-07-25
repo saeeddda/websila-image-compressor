@@ -44,11 +44,13 @@ class WSIC_Plugin {
 	 */
 	private function load_dependencies() {
 		require_once WSIC_PLUGIN_DIR . 'includes/class-settings.php';
+		require_once WSIC_PLUGIN_DIR . 'includes/class-logger.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-statistics.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-validator.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-image-processor.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-upload-handler.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-batch-optimizer.php';
+		require_once WSIC_PLUGIN_DIR . 'includes/class-media-library.php';
 
 		if ( is_admin() ) {
 			require_once WSIC_PLUGIN_DIR . 'admin/class-admin.php';
@@ -62,11 +64,14 @@ class WSIC_Plugin {
 		register_activation_hook( WSIC_PLUGIN_FILE, array( $this, 'activate' ) );
 
 		add_action( 'plugins_loaded', array( $this, 'load_textdomain' ) );
+		add_filter( 'wp_image_editors', array( 'WSIC_Image_Processor', 'filter_image_editors' ) );
 
 		WSIC_Settings::instance();
+		WSIC_Logger::instance();
 		WSIC_Statistics::instance();
 		WSIC_Upload_Handler::instance();
 		WSIC_Batch_Optimizer::instance();
+		WSIC_Media_Library::instance();
 
 		if ( is_admin() ) {
 			WSIC_Admin::instance();
@@ -88,6 +93,8 @@ class WSIC_Plugin {
 		if ( false === get_option( WSIC_Batch_Optimizer::STATE_OPTION ) ) {
 			add_option( WSIC_Batch_Optimizer::STATE_OPTION, WSIC_Batch_Optimizer::get_default_state() );
 		}
+
+		WSIC_Logger::instance()->ensure_log_dir();
 	}
 
 	/**

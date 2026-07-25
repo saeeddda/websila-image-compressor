@@ -169,8 +169,177 @@
 	color: #dba617;
 }
 
+/* Media library column */
+.column-wsic_status {
+	width: 140px;
+}
+
+.wsic-media-badge {
+	display: inline-block;
+	padding: 2px 8px;
+	border-radius: 10px;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.6;
+}
+
+.wsic-media-done {
+	background: #edfaef;
+	color: #00a32a;
+}
+
+.wsic-media-pending {
+	background: #f0f0f1;
+	color: #646970;
+}
+
+.wsic-media-formats {
+	margin-top: 4px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.wsic-media-format {
+	display: inline-block;
+	padding: 1px 6px;
+	border-radius: 3px;
+	background: #f0f6fc;
+	color: #2271b1;
+	font-size: 10px;
+	font-weight: 600;
+}
+
+.wsic-media-format-muted {
+	background: #f6f7f7;
+	color: #646970;
+}
+
+.wsic-media-date {
+	margin-top: 4px;
+	font-size: 11px;
+	color: #646970;
+}
+
+.wsic-media-na {
+	color: #a7aaad;
+}
+
+/* Logs page */
+.wsic-log-files {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.wsic-log-files li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 8px 10px;
+	border-bottom: 1px solid #f0f0f1;
+}
+
+.wsic-log-files li.is-active {
+	background: #f0f6fc;
+}
+
+.wsic-log-files a {
+	display: flex;
+	justify-content: space-between;
+	flex: 1;
+	text-decoration: none;
+	color: inherit;
+	gap: 12px;
+}
+
+.wsic-inline-form {
+	margin: 0;
+}
+
+.wsic-log-actions {
+	margin-top: 16px;
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.wsic-log-entries {
+	max-height: 70vh;
+	overflow: auto;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+}
+
+.wsic-log-entry {
+	border-bottom: 1px solid #f0f0f1;
+	padding: 0;
+}
+
+.wsic-log-entry summary {
+	cursor: pointer;
+	padding: 10px 12px;
+	display: grid;
+	grid-template-columns: 80px 160px 1fr;
+	gap: 8px;
+	align-items: start;
+	list-style: none;
+}
+
+.wsic-log-entry summary::-webkit-details-marker {
+	display: none;
+}
+
+.wsic-log-level {
+	font-weight: 700;
+	font-size: 11px;
+}
+
+.wsic-log-error .wsic-log-level { color: #d63638; }
+.wsic-log-warning .wsic-log-level { color: #dba617; }
+.wsic-log-info .wsic-log-level { color: #2271b1; }
+.wsic-log-debug .wsic-log-level { color: #646970; }
+
+.wsic-log-time {
+	font-size: 11px;
+	color: #646970;
+	font-family: Consolas, Monaco, monospace;
+}
+
+.wsic-log-title {
+	grid-column: 1 / -1;
+	font-weight: 600;
+}
+
+.wsic-log-msg {
+	grid-column: 1 / -1;
+	color: #50575e;
+	font-size: 12px;
+}
+
+.wsic-log-detail {
+	padding: 0 12px 12px;
+	background: #fcfcfc;
+}
+
+.wsic-log-trace,
+.wsic-log-context {
+	background: #1d2327;
+	color: #f0f0f1;
+	padding: 12px;
+	overflow: auto;
+	font-size: 11px;
+	border-radius: 4px;
+	max-height: 240px;
+}
+
 @media (max-width: 782px) {
 	.wsic-stats-grid {
 		grid-template-columns: repeat(2, 1fr);
+	}
+
+	.wsic-log-entry summary {
+		grid-template-columns: 1fr;
 	}
 }

@@ -48,6 +48,13 @@ class WSIC_Upload_Handler {
 	private $settings;
 
 	/**
+	 * Logger instance.
+	 *
+	 * @var WSIC_Logger
+	 */
+	private $logger;
+
+	/**
 	 * Original file size before processing (for stats).
 	 *
 	 * @var int
@@ -81,6 +88,7 @@ class WSIC_Upload_Handler {
 		$this->processor  = new WSIC_Image_Processor();
 		$this->statistics = WSIC_Statistics::instance();
 		$this->settings   = WSIC_Settings::instance();
+		$this->logger     = WSIC_Logger::instance();
 
 		add_filter( 'wp_handle_upload_prefilter', array( $this, 'validate_before_upload' ) );
 		add_filter( 'wp_handle_upload', array( $this, 'process_uploaded_file' ), 10, 2 );
@@ -104,6 +112,10 @@ class WSIC_Upload_Handler {
 		if ( is_wp_error( $result ) ) {
 			$file['error'] = $result->get_error_message();
 			$this->statistics->record_failure();
+			$this->logger->wp_error( $result, 'Upload validation failed', array(
+				'step' => 'validate',
+				'file' => $file['name'] ?? '',
+			) );
 		}
 
 		return $file;
@@ -111,6 +123,8 @@ class WSIC_Upload_Handler {
 
 	/**
 	 * Process uploaded file after WordPress handles it.
+	 *
+	 * Errors are logged and counted as failures; the upload itself is never aborted.
 	 *
 	 * @param array  $upload Upload result.
 	 * @param string $context Upload context.
@@ -126,24 +140,81 @@ class WSIC_Upload_Handler {
 		}
 
 		$file_path = $upload['file'];
-		$this->pre_process_size = filesize( $file_path );
+		$this->pre_process_size = file_exists( $file_path ) ? (int) filesize( $file_path ) : 0;
 
-		$result = $this->processor->process( $file_path, $this->pre_process_size );
-
-		if ( is_wp_error( $result ) ) {
+		try {
+			$result = $this->processor->process( $file_path, $this->pre_process_size );
+		} catch ( Exception $e ) {
+			$this->logger->exception( $e, 'Upload processing exception', array( 'file' => $file_path, 'step' => 'upload' ) );
+			$this->statistics->record_failure();
+			return $upload;
+		} catch ( Throwable $e ) {
+			$this->logger->exception( $e, 'Upload processing exception', array( 'file' => $file_path, 'step' => 'upload' ) );
 			$this->statistics->record_failure();
 			return $upload;
 		}
 
-		$this->statistics->record_success( $result['original_size'], $result['final_size'] );
+		if ( is_wp_error( $result ) ) {
+			$this->statistics->record_failure();
+			$this->logger->wp_error( $result, 'Upload processing failed', array( 'file' => $file_path, 'step' => 'upload' ) );
+			return $upload;
+		}
+
+		$this->record_process_outcome( $result, $file_path );
 
 		if ( $this->settings->get( 'delete_original', false ) ) {
-			$this->maybe_replace_with_webp( $upload, $result );
+			try {
+				$this->maybe_replace_with_webp( $upload, $result );
+			} catch ( Exception $e ) {
+				$this->logger->exception( $e, 'Replace with WebP failed', array( 'file' => $file_path, 'step' => 'delete_original' ) );
+				$this->statistics->record_failure();
+			} catch ( Throwable $e ) {
+				$this->logger->exception( $e, 'Replace with WebP failed', array( 'file' => $file_path, 'step' => 'delete_original' ) );
+				$this->statistics->record_failure();
+			}
 		}
 
 		self::$pending_paths[ $file_path ] = $result['paths'];
 
 		return $upload;
+	}
+
+	/**
+	 * Record stats for a process result (partial failures count separately).
+	 *
+	 * @param array  $result    Process result.
+	 * @param string $file_path File path.
+	 */
+	private function record_process_outcome( array $result, $file_path ) {
+		$error_count = ! empty( $result['errors'] ) ? count( $result['errors'] ) : 0;
+
+		if ( $error_count > 0 ) {
+			for ( $i = 0; $i < $error_count; $i++ ) {
+				$this->statistics->record_failure();
+			}
+		}
+
+		$paths = $result['paths'] ?? array();
+		$did_work = count( $paths ) > 1 || empty( $result['has_errors'] );
+
+		if ( $did_work || empty( $result['has_errors'] ) ) {
+			$this->statistics->record_success(
+				(int) ( $result['original_size'] ?? 0 ),
+				(int) ( $result['final_size'] ?? 0 )
+			);
+		}
+
+		if ( $error_count > 0 ) {
+			$this->logger->warning(
+				'Partial processing',
+				sprintf( '%d step(s) failed during processing', $error_count ),
+				array(
+					'file'   => $file_path,
+					'errors' => $result['errors'],
+					'step'   => 'outcome',
+				)
+			);
+		}
 	}
 
 	/**
@@ -154,6 +225,33 @@ class WSIC_Upload_Handler {
 	 * @return array
 	 */
 	public function process_thumbnails( array $metadata, $attachment_id ) {
+		try {
+			return $this->do_process_thumbnails( $metadata, $attachment_id );
+		} catch ( Exception $e ) {
+			$this->logger->exception( $e, 'Thumbnail processing exception', array(
+				'attachment_id' => $attachment_id,
+				'step'          => 'thumbnails',
+			) );
+			$this->statistics->record_failure();
+			return $metadata;
+		} catch ( Throwable $e ) {
+			$this->logger->exception( $e, 'Thumbnail processing exception', array(
+				'attachment_id' => $attachment_id,
+				'step'          => 'thumbnails',
+			) );
+			$this->statistics->record_failure();
+			return $metadata;
+		}
+	}
+
+	/**
+	 * Internal thumbnail processing.
+	 *
+	 * @param array $metadata      Attachment metadata.
+	 * @param int   $attachment_id Attachment ID.
+	 * @return array
+	 */
+	private function do_process_thumbnails( array $metadata, $attachment_id ) {
 		if ( empty( $metadata['file'] ) ) {
 			return $metadata;
 		}
@@ -174,7 +272,20 @@ class WSIC_Upload_Handler {
 				$result = $this->processor->process_thumbnail( $thumb_path );
 
 				if ( is_wp_error( $result ) ) {
+					$this->statistics->record_failure();
+					$this->logger->wp_error( $result, 'Thumbnail processing failed', array(
+						'file'          => $thumb_path,
+						'attachment_id' => $attachment_id,
+						'size'          => $size_name,
+						'step'          => 'thumbnail',
+					) );
 					continue;
+				}
+
+				if ( ! empty( $result['has_errors'] ) ) {
+					foreach ( $result['errors'] as $ignored ) {
+						$this->statistics->record_failure();
+					}
 				}
 
 				$this->statistics->record_success( $original_thumb_size, $result['final_size'] );
@@ -189,15 +300,30 @@ class WSIC_Upload_Handler {
 		}
 
 		$main_file = $base_dir . '/' . $metadata['file'];
+		$paths     = array();
 
 		if ( isset( self::$pending_paths[ $main_file ] ) ) {
 			$paths = self::$pending_paths[ $main_file ];
 			unset( self::$pending_paths[ $main_file ] );
 		} else {
-			$paths = get_post_meta( $attachment_id, '_wsic_paths', true );
-			if ( empty( $paths ) && file_exists( $main_file ) ) {
+			$existing = get_post_meta( $attachment_id, '_wsic_paths', true );
+			if ( ! empty( $existing ) && is_array( $existing ) ) {
+				$paths = $existing;
+			} elseif ( file_exists( $main_file ) ) {
 				$processor_result = $this->processor->process( $main_file );
-				if ( ! is_wp_error( $processor_result ) ) {
+				if ( is_wp_error( $processor_result ) ) {
+					$this->statistics->record_failure();
+					$this->logger->wp_error( $processor_result, 'Main file reprocess failed', array(
+						'file'          => $main_file,
+						'attachment_id' => $attachment_id,
+						'step'          => 'metadata',
+					) );
+				} else {
+					if ( ! empty( $processor_result['has_errors'] ) ) {
+						foreach ( $processor_result['errors'] as $ignored ) {
+							$this->statistics->record_failure();
+						}
+					}
 					$paths = $processor_result['paths'];
 				}
 			}
@@ -210,8 +336,10 @@ class WSIC_Upload_Handler {
 			$metadata['wsic_avif'] = basename( $paths['avif'] );
 		}
 
-		update_post_meta( $attachment_id, '_wsic_paths', $paths );
-		update_post_meta( $attachment_id, '_wsic_processed', time() );
+		if ( ! empty( $paths ) ) {
+			update_post_meta( $attachment_id, '_wsic_paths', $paths );
+			update_post_meta( $attachment_id, '_wsic_processed', time() );
+		}
 
 		return $metadata;
 	}

@@ -61,6 +61,11 @@ class WSIC_Settings {
 			'max_width'            => 5000,
 			'max_height'           => 5000,
 			'batch_size'           => 10,
+			'image_editor'         => 'auto',
+			'logging_enabled'      => true,
+			'log_level'            => 'error',
+			'log_retention_days'   => 14,
+			'log_include_trace'    => true,
 		);
 	}
 
@@ -98,8 +103,8 @@ class WSIC_Settings {
 	 * @return bool
 	 */
 	public function update( array $new_settings ) {
-		$sanitized  = $this->sanitize( $new_settings );
-		$merged     = wp_parse_args( $sanitized, $this->get_all() );
+		$sanitized      = $this->sanitize( $new_settings );
+		$merged         = wp_parse_args( $sanitized, $this->get_all() );
 		$this->settings = $merged;
 		return update_option( self::OPTION_KEY, $merged );
 	}
@@ -127,6 +132,15 @@ class WSIC_Settings {
 		$output['max_width']            = absint( $input['max_width'] ?? 5000 );
 		$output['max_height']           = absint( $input['max_height'] ?? 5000 );
 		$output['batch_size']           = min( 50, max( 1, absint( $input['batch_size'] ?? 10 ) ) );
+
+		$editor = sanitize_key( $input['image_editor'] ?? 'auto' );
+		$output['image_editor'] = in_array( $editor, array( 'auto', 'imagick', 'gd' ), true ) ? $editor : 'auto';
+
+		$output['logging_enabled']    = ! empty( $input['logging_enabled'] );
+		$level                        = sanitize_key( $input['log_level'] ?? 'error' );
+		$output['log_level']          = in_array( $level, array( 'debug', 'info', 'warning', 'error' ), true ) ? $level : 'error';
+		$output['log_retention_days'] = min( 365, max( 1, absint( $input['log_retention_days'] ?? 14 ) ) );
+		$output['log_include_trace']  = ! empty( $input['log_include_trace'] );
 
 		return $output;
 	}

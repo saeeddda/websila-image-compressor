@@ -43,6 +43,13 @@ class WSIC_Batch_Optimizer {
 	private $settings;
 
 	/**
+	 * Logger instance.
+	 *
+	 * @var WSIC_Logger
+	 */
+	private $logger;
+
+	/**
 	 * Get singleton instance.
 	 *
 	 * @return WSIC_Batch_Optimizer
@@ -77,6 +84,7 @@ class WSIC_Batch_Optimizer {
 		$this->processor  = new WSIC_Image_Processor();
 		$this->statistics = WSIC_Statistics::instance();
 		$this->settings   = WSIC_Settings::instance();
+		$this->logger     = WSIC_Logger::instance();
 
 		add_action( 'wp_ajax_wsic_start_batch', array( $this, 'ajax_start_batch' ) );
 		add_action( 'wp_ajax_wsic_process_batch', array( $this, 'ajax_process_batch' ) );
@@ -161,10 +169,42 @@ class WSIC_Batch_Optimizer {
 	 * @return bool|WP_Error
 	 */
 	public function process_attachment( $attachment_id ) {
+		try {
+			return $this->do_process_attachment( $attachment_id );
+		} catch ( Exception $e ) {
+			$this->logger->exception( $e, 'Batch attachment exception', array(
+				'attachment_id' => $attachment_id,
+				'step'          => 'batch',
+			) );
+			$this->statistics->record_failure();
+			return new WP_Error( 'wsic_batch_exception', $e->getMessage() );
+		} catch ( Throwable $e ) {
+			$this->logger->exception( $e, 'Batch attachment exception', array(
+				'attachment_id' => $attachment_id,
+				'step'          => 'batch',
+			) );
+			$this->statistics->record_failure();
+			return new WP_Error( 'wsic_batch_exception', $e->getMessage() );
+		}
+	}
+
+	/**
+	 * Internal attachment processing.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return bool|WP_Error
+	 */
+	private function do_process_attachment( $attachment_id ) {
 		$file_path = get_attached_file( $attachment_id );
 
 		if ( ! $file_path || ! file_exists( $file_path ) ) {
-			return new WP_Error( 'wsic_no_file', __( 'فایل پیوست یافت نشد.', 'websila-image-compressor' ) );
+			$error = new WP_Error( 'wsic_no_file', __( 'فایل پیوست یافت نشد.', 'websila-image-compressor' ) );
+			$this->logger->wp_error( $error, 'Batch: file missing', array(
+				'attachment_id' => $attachment_id,
+				'step'          => 'batch',
+			) );
+			$this->statistics->record_failure();
+			return $error;
 		}
 
 		$validator = new WSIC_Validator();
@@ -174,11 +214,22 @@ class WSIC_Batch_Optimizer {
 		}
 
 		$original_size = filesize( $file_path );
-		$result = $this->processor->process( $file_path, $original_size );
+		$result        = $this->processor->process( $file_path, $original_size );
 
 		if ( is_wp_error( $result ) ) {
 			$this->statistics->record_failure();
+			$this->logger->wp_error( $result, 'Batch processing failed', array(
+				'attachment_id' => $attachment_id,
+				'file'          => $file_path,
+				'step'          => 'batch',
+			) );
 			return $result;
+		}
+
+		if ( ! empty( $result['has_errors'] ) ) {
+			foreach ( $result['errors'] as $ignored ) {
+				$this->statistics->record_failure();
+			}
 		}
 
 		$this->statistics->record_success( $result['original_size'], $result['final_size'] );
@@ -187,6 +238,12 @@ class WSIC_Batch_Optimizer {
 
 		$metadata = wp_get_attachment_metadata( $attachment_id );
 		if ( is_array( $metadata ) ) {
+			if ( ! empty( $result['paths']['webp'] ) ) {
+				$metadata['wsic_webp'] = basename( $result['paths']['webp'] );
+			}
+			if ( ! empty( $result['paths']['avif'] ) ) {
+				$metadata['wsic_avif'] = basename( $result['paths']['avif'] );
+			}
 			wp_update_attachment_metadata( $attachment_id, $metadata );
 		}
 

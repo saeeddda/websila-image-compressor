@@ -159,6 +159,103 @@ defined( 'ABSPATH' ) || exit;
 			</div>
 
 			<div class="wsic-card">
+				<h2><?php esc_html_e( 'Image Editor', 'websila-image-compressor' ); ?></h2>
+				<table class="form-table">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'موتور پردازش تصویر', 'websila-image-compressor' ); ?></th>
+						<td>
+							<?php
+							$editor_value      = $settings['image_editor'] ?? 'auto';
+							$best_editor       = $processor->detect_best_editor();
+							$imagick_available = class_exists( 'WP_Image_Editor_Imagick' ) && WP_Image_Editor_Imagick::test();
+							$gd_available      = class_exists( 'WP_Image_Editor_GD' ) && WP_Image_Editor_GD::test();
+							?>
+							<select name="wsic[image_editor]">
+								<option value="auto" <?php selected( $editor_value, 'auto' ); ?>>
+									<?php
+									printf(
+										/* translators: %s: detected editor */
+										esc_html__( 'خودکار — بهترین گزینه (%s)', 'websila-image-compressor' ),
+										esc_html( strtoupper( $best_editor ) )
+									);
+									?>
+								</option>
+								<option value="imagick" <?php selected( $editor_value, 'imagick' ); ?> <?php disabled( ! $imagick_available ); ?>>
+									Imagick<?php echo $imagick_available ? '' : ' (' . esc_html__( 'در دسترس نیست', 'websila-image-compressor' ) . ')'; ?>
+								</option>
+								<option value="gd" <?php selected( $editor_value, 'gd' ); ?> <?php disabled( ! $gd_available ); ?>>
+									GD<?php echo $gd_available ? '' : ' (' . esc_html__( 'در دسترس نیست', 'websila-image-compressor' ) . ')'; ?>
+								</option>
+							</select>
+							<p class="description">
+								<?php esc_html_e( 'در حالت خودکار، سیستم بهترین موتور موجود را انتخاب می‌کند. Imagick معمولاً کیفیت و سازگاری بهتری دارد.', 'websila-image-compressor' ); ?>
+							</p>
+							<p class="description">
+								<?php
+								printf(
+									/* translators: %s: active editor label */
+									esc_html__( 'موتور فعال فعلی: %s', 'websila-image-compressor' ),
+									'<strong>' . esc_html( $processor->get_active_editor_label() ) . '</strong>'
+								);
+								?>
+							</p>
+						</td>
+					</tr>
+				</table>
+			</div>
+
+			<div class="wsic-card">
+				<h2><?php esc_html_e( 'سیستم لاگ', 'websila-image-compressor' ); ?></h2>
+				<table class="form-table">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'فعال‌سازی لاگ', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="wsic[logging_enabled]" value="1" <?php checked( ! empty( $settings['logging_enabled'] ) ); ?>>
+								<?php esc_html_e( 'ثبت خطاها و رویدادها در فایل لاگ روزانه', 'websila-image-compressor' ); ?>
+							</label>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'سطح لاگ', 'websila-image-compressor' ); ?></th>
+						<td>
+							<?php $log_level = $settings['log_level'] ?? 'error'; ?>
+							<select name="wsic[log_level]">
+								<option value="error" <?php selected( $log_level, 'error' ); ?>><?php esc_html_e( 'فقط Error', 'websila-image-compressor' ); ?></option>
+								<option value="warning" <?php selected( $log_level, 'warning' ); ?>><?php esc_html_e( 'Warning و بالاتر', 'websila-image-compressor' ); ?></option>
+								<option value="info" <?php selected( $log_level, 'info' ); ?>><?php esc_html_e( 'Info و بالاتر', 'websila-image-compressor' ); ?></option>
+								<option value="debug" <?php selected( $log_level, 'debug' ); ?>><?php esc_html_e( 'همه (Debug)', 'websila-image-compressor' ); ?></option>
+							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'نگهداری لاگ (روز)', 'websila-image-compressor' ); ?></th>
+						<td>
+							<input type="number" name="wsic[log_retention_days]" value="<?php echo esc_attr( $settings['log_retention_days'] ?? 14 ); ?>" min="1" max="365" class="small-text">
+							<p class="description"><?php esc_html_e( 'لاگ‌های قدیمی‌تر به‌صورت خودکار حذف می‌شوند. پیش‌فرض: ۱۴ روز.', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Stack Trace', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="wsic[log_include_trace]" value="1" <?php checked( ! empty( $settings['log_include_trace'] ) ); ?>>
+								<?php esc_html_e( 'ذخیره stack trace در لاگ Exceptionها', 'websila-image-compressor' ); ?>
+							</label>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'مشاهده لاگ‌ها', 'websila-image-compressor' ); ?></th>
+						<td>
+							<a href="<?php echo esc_url( admin_url( 'admin.php?page=wsic-logs' ) ); ?>" class="button">
+								<?php esc_html_e( 'صفحه لاگ‌ها', 'websila-image-compressor' ); ?>
+							</a>
+						</td>
+					</tr>
+				</table>
+			</div>
+
+			<div class="wsic-card">
 				<h2><?php esc_html_e( 'پردازش گروهی', 'websila-image-compressor' ); ?></h2>
 				<table class="form-table">
 					<tr>

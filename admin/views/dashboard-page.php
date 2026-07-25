@@ -98,10 +98,7 @@ defined( 'ABSPATH' ) || exit;
 				<li>
 					<span><?php esc_html_e( 'Image Editor', 'websila-image-compressor' ); ?></span>
 					<span class="wsic-badge-info">
-						<?php
-						$editor = _wp_image_editor_choose();
-						echo esc_html( $editor ? $editor : __( 'نامشخص', 'websila-image-compressor' ) );
-						?>
+						<?php echo esc_html( $processor->get_active_editor_label() ); ?>
 					</span>
 				</li>
 			</ul>

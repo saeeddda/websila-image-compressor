@@ -71,6 +71,15 @@ class WSIC_Admin {
 			'wsic-settings',
 			array( $this, 'render_settings_page' )
 		);
+
+		add_submenu_page(
+			'websila-image-compressor',
+			__( 'لاگ‌ها', 'websila-image-compressor' ),
+			__( 'لاگ‌ها', 'websila-image-compressor' ),
+			'manage_options',
+			'wsic-logs',
+			array( $this, 'render_logs_page' )
+		);
 	}
 
 	/**
@@ -156,7 +165,7 @@ class WSIC_Admin {
 			return;
 		}
 
-		$settings = WSIC_Settings::instance()->get_all();
+		$settings  = WSIC_Settings::instance()->get_all();
 		$processor = new WSIC_Image_Processor();
 
 		if ( isset( $_POST['wsic_save_settings'] ) && check_admin_referer( 'wsic_settings_nonce' ) ) {
@@ -166,5 +175,51 @@ class WSIC_Admin {
 		}
 
 		include WSIC_PLUGIN_DIR . 'admin/views/settings-page.php';
+	}
+
+	/**
+	 * Render logs page.
+	 */
+	public function render_logs_page() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		$logger = WSIC_Logger::instance();
+		$notice = '';
+
+		if ( isset( $_POST['wsic_log_action'] ) && check_admin_referer( 'wsic_logs_nonce' ) ) {
+			$action = sanitize_key( wp_unslash( $_POST['wsic_log_action'] ) );
+
+			if ( 'delete' === $action && ! empty( $_POST['log_date'] ) ) {
+				$date = preg_replace( '/[^0-9\-]/', '', wp_unslash( $_POST['log_date'] ) );
+				$logger->delete_log( $date );
+				$notice = __( 'لاگ روز انتخاب‌شده حذف شد.', 'websila-image-compressor' );
+			} elseif ( 'clear_all' === $action ) {
+				$count  = $logger->clear_all();
+				$notice = sprintf(
+					/* translators: %d: number of deleted files */
+					__( '%d فایل لاگ حذف شد.', 'websila-image-compressor' ),
+					$count
+				);
+			} elseif ( 'cleanup' === $action ) {
+				$logger->maybe_cleanup( true );
+				$notice = __( 'لاگ‌های منقضی‌شده پاک‌سازی شدند.', 'websila-image-compressor' );
+			}
+		}
+
+		if ( $notice ) {
+			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $notice ) . '</p></div>';
+		}
+
+		$logs        = $logger->list_logs();
+		$selected    = isset( $_GET['log_date'] ) ? preg_replace( '/[^0-9\-]/', '', wp_unslash( $_GET['log_date'] ) ) : '';
+		if ( '' === $selected && ! empty( $logs[0]['date'] ) ) {
+			$selected = $logs[0]['date'];
+		}
+		$entries     = $selected ? $logger->read_log( $selected, 300 ) : array();
+		$settings    = WSIC_Settings::instance()->get_all();
+
+		include WSIC_PLUGIN_DIR . 'admin/views/logs-page.php';
 	}
 }

@@ -20,72 +20,98 @@ class WSIC_Image_Processor {
 	private $settings;
 
 	/**
+	 * Logger instance.
+	 *
+	 * @var WSIC_Logger
+	 */
+	private $logger;
+
+	/**
 	 * Constructor.
 	 */
 	public function __construct() {
 		$this->settings = WSIC_Settings::instance();
+		$this->logger   = WSIC_Logger::instance();
 	}
 
 	/**
 	 * Process an image file through the full pipeline.
 	 *
+	 * Individual step failures are logged and skipped; the overall process
+	 * continues so a single error never aborts the upload/pipeline.
+	 *
 	 * @param string $file_path Absolute path to the image.
 	 * @param int    $original_size Original file size before processing.
-	 * @return array|WP_Error Processing result with paths and sizes.
+	 * @return array|WP_Error Processing result with paths, sizes, and errors.
 	 */
 	public function process( $file_path, $original_size = 0 ) {
-		if ( ! file_exists( $file_path ) ) {
-			return new WP_Error(
-				'wsic_file_not_found',
-				__( 'فایل یافت نشد.', 'websila-image-compressor' )
-			);
-		}
-
-		if ( 0 === $original_size ) {
-			$original_size = filesize( $file_path );
-		}
-
-		$editor = wp_get_image_editor( $file_path );
-		if ( is_wp_error( $editor ) ) {
-			return $editor;
-		}
-
-		if ( $this->settings->get( 'resize_enabled', true ) ) {
-			$result = $this->resize( $editor, $file_path );
-			if ( is_wp_error( $result ) ) {
-				return $result;
-			}
-			$editor = $result;
-		}
-
-		if ( $this->settings->get( 'exif_removal_enabled', true ) ) {
-			$this->strip_exif( $file_path );
-		}
-
-		$quality = $this->get_quality_for_file( $file_path );
-		$editor->set_quality( $quality );
-
-		$saved = $editor->save( $file_path );
-		if ( is_wp_error( $saved ) ) {
-			return $saved;
-		}
-
+		$errors    = array();
 		$generated = array(
 			'original' => $file_path,
 		);
 
-		if ( $this->settings->get( 'webp_enabled', true ) ) {
-			$webp_path = $this->generate_webp( $file_path );
-			if ( $webp_path ) {
-				$generated['webp'] = $webp_path;
-			}
+		if ( ! file_exists( $file_path ) ) {
+			$error = new WP_Error(
+				'wsic_file_not_found',
+				__( 'فایل یافت نشد.', 'websila-image-compressor' )
+			);
+			$this->logger->wp_error( $error, 'File not found', array( 'file' => $file_path, 'step' => 'init' ) );
+			return $error;
 		}
 
-		if ( $this->settings->get( 'avif_enabled', true ) && $this->supports_avif() ) {
-			$avif_path = $this->generate_avif( $file_path );
-			if ( $avif_path ) {
-				$generated['avif'] = $avif_path;
+		if ( 0 === $original_size ) {
+			$original_size = (int) filesize( $file_path );
+		}
+
+		try {
+			$editor = $this->get_image_editor( $file_path );
+			if ( is_wp_error( $editor ) ) {
+				$this->record_step_error( $errors, $editor, 'load_editor', $file_path );
+			} else {
+				if ( $this->settings->get( 'resize_enabled', true ) ) {
+					$resize_result = $this->safe_resize( $editor, $file_path );
+					if ( is_wp_error( $resize_result ) ) {
+						$this->record_step_error( $errors, $resize_result, 'resize', $file_path );
+					} else {
+						$editor = $resize_result;
+					}
+				}
+
+				if ( $this->settings->get( 'exif_removal_enabled', true ) ) {
+					$this->safe_strip_exif( $file_path, $errors );
+				}
+
+				$quality = $this->get_quality_for_file( $file_path );
+				try {
+					$editor->set_quality( $quality );
+					$saved = $editor->save( $file_path );
+					if ( is_wp_error( $saved ) ) {
+						$this->record_step_error( $errors, $saved, 'compress', $file_path );
+					}
+				} catch ( Exception $e ) {
+					$this->record_exception( $errors, $e, 'compress', $file_path );
+				} catch ( Throwable $e ) {
+					$this->record_exception( $errors, $e, 'compress', $file_path );
+				}
 			}
+
+			if ( $this->settings->get( 'webp_enabled', true ) && $this->supports_webp() ) {
+				$webp_path = $this->safe_generate_webp( $file_path, $errors );
+				if ( $webp_path ) {
+					$generated['webp'] = $webp_path;
+				}
+			}
+
+			if ( $this->settings->get( 'avif_enabled', true ) && $this->supports_avif() ) {
+				$avif_path = $this->safe_generate_avif( $file_path, $errors );
+				if ( $avif_path ) {
+					$generated['avif'] = $avif_path;
+				}
+			}
+		} catch ( Exception $e ) {
+			$this->record_exception( $errors, $e, 'process', $file_path );
+		} catch ( Throwable $e ) {
+			$this->record_exception( $errors, $e, 'process', $file_path );
 		}
 
 		$final_size = $this->calculate_total_size( $generated );
@@ -94,7 +120,269 @@ class WSIC_Image_Processor {
 			'paths'         => $generated,
 			'original_size' => $original_size,
 			'final_size'    => $final_size,
+			'errors'        => $errors,
+			'has_errors'    => ! empty( $errors ),
 		);
+	}
+
+	/**
+	 * Get image editor respecting plugin preference.
+	 *
+	 * @param string $file_path File path.
+	 * @return WP_Image_Editor|WP_Error
+	 */
+	public function get_image_editor( $file_path ) {
+		$preference = $this->settings->get( 'image_editor', 'auto' );
+		$mime       = wp_get_image_mime( $file_path );
+
+		$args = array();
+		if ( $mime ) {
+			$args['mime_type'] = $mime;
+		}
+
+		if ( 'auto' === $preference ) {
+			return wp_get_image_editor( $file_path, $args );
+		}
+
+		$editors = $this->ordered_editors( $preference );
+		foreach ( $editors as $editor_class ) {
+			if ( ! class_exists( $editor_class ) ) {
+				continue;
+			}
+			if ( ! call_user_func( array( $editor_class, 'test' ), $args ) ) {
+				continue;
+			}
+			if ( $mime && ! call_user_func( array( $editor_class, 'supports_mime_type' ), $mime ) ) {
+				continue;
+			}
+			/** @var WP_Image_Editor $editor */
+			$editor = new $editor_class( $file_path );
+			$loaded = $editor->load();
+			if ( ! is_wp_error( $loaded ) ) {
+				return $editor;
+			}
+		}
+
+		// Fallback to WordPress default selection.
+		return wp_get_image_editor( $file_path, $args );
+	}
+
+	/**
+	 * Ordered editor class names for a preference.
+	 *
+	 * @param string $preference auto|imagick|gd.
+	 * @return array
+	 */
+	private function ordered_editors( $preference ) {
+		if ( 'gd' === $preference ) {
+			return array( 'WP_Image_Editor_GD', 'WP_Image_Editor_Imagick' );
+		}
+		if ( 'imagick' === $preference ) {
+			return array( 'WP_Image_Editor_Imagick', 'WP_Image_Editor_GD' );
+		}
+		return array( 'WP_Image_Editor_Imagick', 'WP_Image_Editor_GD' );
+	}
+
+	/**
+	 * Filter callback: reorder WordPress image editors.
+	 *
+	 * @param array $editors Editor class names.
+	 * @return array
+	 */
+	public static function filter_image_editors( $editors ) {
+		$preference = WSIC_Settings::instance()->get( 'image_editor', 'auto' );
+
+		if ( 'auto' === $preference ) {
+			return $editors;
+		}
+
+		if ( 'gd' === $preference ) {
+			return array( 'WP_Image_Editor_GD', 'WP_Image_Editor_Imagick' );
+		}
+
+		if ( 'imagick' === $preference ) {
+			return array( 'WP_Image_Editor_Imagick', 'WP_Image_Editor_GD' );
+		}
+
+		return $editors;
+	}
+
+	/**
+	 * Detect best available image editor for display/auto mode.
+	 *
+	 * @return string imagick|gd|none
+	 */
+	public function detect_best_editor() {
+		if ( class_exists( 'WP_Image_Editor_Imagick' ) && WP_Image_Editor_Imagick::test() ) {
+			return 'imagick';
+		}
+
+		if ( class_exists( 'WP_Image_Editor_GD' ) && WP_Image_Editor_GD::test() ) {
+			return 'gd';
+		}
+
+		$chosen = _wp_image_editor_choose();
+		if ( $chosen ) {
+			if ( false !== strpos( $chosen, 'Imagick' ) ) {
+				return 'imagick';
+			}
+			if ( false !== strpos( $chosen, 'GD' ) ) {
+				return 'gd';
+			}
+		}
+
+		return 'none';
+	}
+
+	/**
+	 * Human-readable active editor label.
+	 *
+	 * @return string
+	 */
+	public function get_active_editor_label() {
+		$preference = $this->settings->get( 'image_editor', 'auto' );
+		$best       = $this->detect_best_editor();
+
+		if ( 'auto' === $preference ) {
+			return sprintf(
+				/* translators: %s: editor name */
+				__( 'خودکار (%s)', 'websila-image-compressor' ),
+				strtoupper( $best )
+			);
+		}
+
+		return strtoupper( $preference );
+	}
+
+	/**
+	 * Record a WP_Error step failure without aborting.
+	 *
+	 * @param array    $errors    Errors collector.
+	 * @param WP_Error $error     Error.
+	 * @param string   $step      Step name.
+	 * @param string   $file_path File path.
+	 */
+	private function record_step_error( array &$errors, WP_Error $error, $step, $file_path ) {
+		$errors[] = array(
+			'step'    => $step,
+			'code'    => $error->get_error_code(),
+			'message' => $error->get_error_message(),
+		);
+		$this->logger->wp_error(
+			$error,
+			sprintf( 'Step failed: %s', $step ),
+			array(
+				'step' => $step,
+				'file' => $file_path,
+			)
+		);
+	}
+
+	/**
+	 * Record an exception without aborting.
+	 *
+	 * @param array     $errors    Errors collector.
+	 * @param Throwable $e         Exception.
+	 * @param string    $step      Step name.
+	 * @param string    $file_path File path.
+	 */
+	private function record_exception( array &$errors, $e, $step, $file_path ) {
+		$errors[] = array(
+			'step'    => $step,
+			'code'    => get_class( $e ),
+			'message' => $e->getMessage(),
+		);
+		$this->logger->exception(
+			$e,
+			sprintf( 'Exception in %s', $step ),
+			array(
+				'step' => $step,
+				'file' => $file_path,
+			)
+		);
+	}
+
+	/**
+	 * Resize with error isolation.
+	 *
+	 * @param WP_Image_Editor $editor    Editor.
+	 * @param string          $file_path Path.
+	 * @return WP_Image_Editor|WP_Error
+	 */
+	private function safe_resize( $editor, $file_path ) {
+		try {
+			return $this->resize( $editor, $file_path );
+		} catch ( Exception $e ) {
+			return new WP_Error( 'wsic_resize_exception', $e->getMessage() );
+		} catch ( Throwable $e ) {
+			return new WP_Error( 'wsic_resize_exception', $e->getMessage() );
+		}
+	}
+
+	/**
+	 * Strip EXIF with error isolation.
+	 *
+	 * @param string $file_path File path.
+	 * @param array  $errors    Errors collector.
+	 */
+	private function safe_strip_exif( $file_path, array &$errors ) {
+		try {
+			$this->strip_exif( $file_path );
+		} catch ( Exception $e ) {
+			$this->record_exception( $errors, $e, 'strip_exif', $file_path );
+		} catch ( Throwable $e ) {
+			$this->record_exception( $errors, $e, 'strip_exif', $file_path );
+		}
+	}
+
+	/**
+	 * Generate WebP with error isolation.
+	 *
+	 * @param string $file_path File path.
+	 * @param array  $errors    Errors collector.
+	 * @return string|false
+	 */
+	private function safe_generate_webp( $file_path, array &$errors ) {
+		try {
+			$path = $this->generate_webp( $file_path );
+			if ( ! $path ) {
+				$error = new WP_Error( 'wsic_webp_failed', __( 'تولید WebP ناموفق بود.', 'websila-image-compressor' ) );
+				$this->record_step_error( $errors, $error, 'webp', $file_path );
+				return false;
+			}
+			return $path;
+		} catch ( Exception $e ) {
+			$this->record_exception( $errors, $e, 'webp', $file_path );
+			return false;
+		} catch ( Throwable $e ) {
+			$this->record_exception( $errors, $e, 'webp', $file_path );
+			return false;
+		}
+	}
+
+	/**
+	 * Generate AVIF with error isolation.
+	 *
+	 * @param string $file_path File path.
+	 * @param array  $errors    Errors collector.
+	 * @return string|false
+	 */
+	private function safe_generate_avif( $file_path, array &$errors ) {
+		try {
+			$path = $this->generate_avif( $file_path );
+			if ( ! $path ) {
+				$error = new WP_Error( 'wsic_avif_failed', __( 'تولید AVIF ناموفق بود.', 'websila-image-compressor' ) );
+				$this->record_step_error( $errors, $error, 'avif', $file_path );
+				return false;
+			}
+			return $path;
+		} catch ( Exception $e ) {
+			$this->record_exception( $errors, $e, 'avif', $file_path );
+			return false;
+		} catch ( Throwable $e ) {
+			$this->record_exception( $errors, $e, 'avif', $file_path );
+			return false;
+		}
 	}
 
 	/**
@@ -118,16 +406,16 @@ class WSIC_Image_Processor {
 		$new_height   = $size['height'];
 
 		if ( $max_width > 0 && $size['width'] > $max_width ) {
-			$ratio      = $max_width / $size['width'];
-			$new_width  = $max_width;
-			$new_height = (int) round( $size['height'] * $ratio );
+			$ratio        = $max_width / $size['width'];
+			$new_width    = $max_width;
+			$new_height   = (int) round( $size['height'] * $ratio );
 			$needs_resize = true;
 		}
 
 		if ( $max_height > 0 && $new_height > $max_height ) {
-			$ratio      = $max_height / $new_height;
-			$new_height = $max_height;
-			$new_width  = (int) round( $new_width * $ratio );
+			$ratio        = $max_height / $new_height;
+			$new_height   = $max_height;
+			$new_width    = (int) round( $new_width * $ratio );
 			$needs_resize = true;
 		}
 
@@ -158,7 +446,7 @@ class WSIC_Image_Processor {
 			return;
 		}
 
-		$editor = wp_get_image_editor( $file_path );
+		$editor = $this->get_image_editor( $file_path );
 		if ( is_wp_error( $editor ) ) {
 			return;
 		}
@@ -203,12 +491,21 @@ class WSIC_Image_Processor {
 
 		$webp_path = preg_replace( '/\.[^.]+$/', '.webp', $file_path );
 		$quality   = (int) $this->settings->get( 'webp_quality', 82 );
+		$preference = $this->settings->get( 'image_editor', 'auto' );
 
-		if ( $this->generate_webp_with_imagick( $file_path, $webp_path, $quality ) ) {
+		if ( 'gd' !== $preference && $this->generate_webp_with_imagick( $file_path, $webp_path, $quality ) ) {
 			return $webp_path;
 		}
 
-		if ( $this->generate_webp_with_gd( $file_path, $webp_path, $quality ) ) {
+		if ( 'imagick' !== $preference && $this->generate_webp_with_gd( $file_path, $webp_path, $quality ) ) {
+			return $webp_path;
+		}
+
+		// Auto / fallback: try the other engine if preferred failed.
+		if ( 'gd' === $preference && $this->generate_webp_with_imagick( $file_path, $webp_path, $quality ) ) {
+			return $webp_path;
+		}
+		if ( 'imagick' === $preference && $this->generate_webp_with_gd( $file_path, $webp_path, $quality ) ) {
 			return $webp_path;
 		}
 
@@ -243,6 +540,7 @@ class WSIC_Image_Processor {
 
 			return $result && $this->is_valid_output_file( $dest );
 		} catch ( Exception $e ) {
+			$this->logger->exception( $e, 'Imagick WebP failed', array( 'file' => $source, 'step' => 'webp_imagick' ) );
 			return false;
 		}
 	}
@@ -284,14 +582,22 @@ class WSIC_Image_Processor {
 			return false;
 		}
 
-		$avif_path = preg_replace( '/\.[^.]+$/', '.avif', $file_path );
-		$quality   = (int) $this->settings->get( 'avif_quality', 65 );
+		$avif_path  = preg_replace( '/\.[^.]+$/', '.avif', $file_path );
+		$quality    = (int) $this->settings->get( 'avif_quality', 65 );
+		$preference = $this->settings->get( 'image_editor', 'auto' );
 
-		if ( $this->generate_avif_with_imagick( $file_path, $avif_path ) ) {
+		if ( 'gd' !== $preference && $this->generate_avif_with_imagick( $file_path, $avif_path ) ) {
 			return $avif_path;
 		}
 
-		if ( $this->generate_avif_with_gd( $file_path, $avif_path, $quality ) ) {
+		if ( 'imagick' !== $preference && $this->generate_avif_with_gd( $file_path, $avif_path, $quality ) ) {
+			return $avif_path;
+		}
+
+		if ( 'gd' === $preference && $this->generate_avif_with_imagick( $file_path, $avif_path ) ) {
+			return $avif_path;
+		}
+		if ( 'imagick' === $preference && $this->generate_avif_with_gd( $file_path, $avif_path, $quality ) ) {
 			return $avif_path;
 		}
 
@@ -326,8 +632,9 @@ class WSIC_Image_Processor {
 			$result = $imagick->writeImage( $dest );
 			$imagick->destroy();
 
-			return $result && file_exists( $dest );
+			return $result && $this->is_valid_output_file( $dest );
 		} catch ( Exception $e ) {
+			$this->logger->exception( $e, 'Imagick AVIF failed', array( 'file' => $source, 'step' => 'avif_imagick' ) );
 			return false;
 		}
 	}
