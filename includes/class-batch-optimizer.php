@@ -135,6 +135,43 @@ class WSIC_Batch_Optimizer {
 	}
 
 	/**
+	 * Count images marked as processed (_wsic_processed).
+	 *
+	 * @return int
+	 */
+	public function count_processed() {
+		global $wpdb;
+
+		$count = $wpdb->get_var(
+			"SELECT COUNT(DISTINCT p.ID)
+			FROM {$wpdb->posts} p
+			INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key = '_wsic_processed'
+			WHERE p.post_type = 'attachment'
+			AND p.post_mime_type LIKE 'image/%'"
+		);
+
+		return (int) $count;
+	}
+
+	/**
+	 * Count all image attachments in the media library.
+	 *
+	 * @return int
+	 */
+	public function count_total_images() {
+		global $wpdb;
+
+		$count = $wpdb->get_var(
+			"SELECT COUNT(*)
+			FROM {$wpdb->posts} p
+			WHERE p.post_type = 'attachment'
+			AND p.post_mime_type LIKE 'image/%'"
+		);
+
+		return (int) $count;
+	}
+
+	/**
 	 * Get batch of unprocessed attachment IDs.
 	 *
 	 * @param int $limit  Number of items.

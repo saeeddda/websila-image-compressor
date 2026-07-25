@@ -203,6 +203,37 @@ class WSIC_Format_Cleaner {
 	}
 
 	/**
+	 * Count image attachments that have a generated format recorded in metadata.
+	 *
+	 * @param string $format webp|avif.
+	 * @return int
+	 */
+	public function count_attachments_with_format( $format ) {
+		global $wpdb;
+
+		$format = sanitize_key( $format );
+		if ( ! in_array( $format, array( 'webp', 'avif' ), true ) ) {
+			return 0;
+		}
+
+		$needle = 'avif' === $format ? 'wsic_avif' : 'wsic_webp';
+
+		$count = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(DISTINCT p.ID)
+				FROM {$wpdb->posts} p
+				INNER JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key = '_wp_attachment_metadata'
+				WHERE p.post_type = 'attachment'
+				AND p.post_mime_type LIKE 'image/%%'
+				AND pm.meta_value LIKE %s",
+				'%' . $wpdb->esc_like( $needle ) . '%'
+			)
+		);
+
+		return (int) $count;
+	}
+
+	/**
 	 * Resolve sidecar path from metadata basename or relative path.
 	 *
 	 * @param int    $attachment_id Attachment ID.

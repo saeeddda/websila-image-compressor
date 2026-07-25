@@ -173,6 +173,25 @@ $filetype = wp_check_filetype_and_ext( $file_path, $filename );
 
 ---
 
+## ۳ مرداد ۱۴۰۵ — داشبورد جامع
+
+### کارها
+
+1. **گسترش داشبورد** — کارت‌های کتابخانه رسانه، صف پردازش، پیکربندی فعال، وضعیت سرور (با WP-Cron) و لاگ‌ها
+2. **تفکیک آمار** — «تصاویر بهینه‌شده» (attachment) در برابر «فایل‌های پردازش‌شده» (اصلی + thumbnail)
+3. **شمارنده‌های جدید** — `count_processed` / `count_total_images` در Batch و `count_attachments_with_format` در Format Cleaner
+4. به‌روزرسانی `README.md`، `FEATURES.md`، `FAQ.md` و این لاگ
+
+### فایل‌های اصلی
+
+- `admin/views/dashboard-page.php`
+- `admin/class-admin.php`
+- `admin/css/admin.css`
+- `includes/class-batch-optimizer.php`
+- `includes/class-format-cleaner.php`
+
+---
+
 ## کارهای پیشنهادی آینده
 
 - [x] سرو WebP/AVIF در frontend (فیلتر / `<picture>`)
@@ -180,6 +199,7 @@ $filetype = wp_check_filetype_and_ext( $file_path, $filename );
 - [x] یکپارچگی Media Library (ستون، متاباکس، bulk)
 - [x] مستند ویژگی‌ها و مقایسه (`FEATURES.md`)
 - [x] صف پردازش و زمان‌بندی (WP-Cron)
+- [x] داشبورد جامع (آمار کتابخانه، صف، پیکربندی، لاگ)
 - [ ] Regenerate thumbnails برای سایزهای جدید قالب
 - [ ] لاگ خطاهای پردازش در batch (نمایش جزئیات تصاویر ناموفق در UI)
 - [ ] فایل POT برای ترجمه

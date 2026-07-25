@@ -180,12 +180,20 @@ class WSIC_Admin {
 			return;
 		}
 
-		$statistics  = WSIC_Statistics::instance();
-		$stats       = $statistics->get_all();
-		$batch       = WSIC_Batch_Optimizer::instance();
-		$batch_state = $batch->get_state();
-		$unprocessed = $batch->count_unprocessed();
-		$processor   = new WSIC_Image_Processor();
+		$statistics             = WSIC_Statistics::instance();
+		$stats                  = $statistics->get_all();
+		$batch                  = WSIC_Batch_Optimizer::instance();
+		$batch_state            = $batch->get_state();
+		$unprocessed            = $batch->count_unprocessed();
+		$processed_attachments  = $batch->count_processed();
+		$total_images           = $batch->count_total_images();
+		$cleaner                = WSIC_Format_Cleaner::instance();
+		$webp_count             = $cleaner->count_attachments_with_format( 'webp' );
+		$avif_count             = $cleaner->count_attachments_with_format( 'avif' );
+		$queue_summary          = WSIC_Queue::instance()->get_summary();
+		$settings               = WSIC_Settings::instance()->get_all();
+		$logs                   = WSIC_Logger::instance()->list_logs();
+		$processor              = new WSIC_Image_Processor();
 
 		include WSIC_PLUGIN_DIR . 'admin/views/dashboard-page.php';
 	}

@@ -68,6 +68,28 @@
 	margin-top: 4px;
 }
 
+.wsic-stat-note {
+	margin: 14px 0 0;
+	font-size: 12px;
+	color: #646970;
+	line-height: 1.5;
+}
+
+.wsic-card-footer {
+	margin: 16px 0 0;
+	padding-top: 12px;
+	border-top: 1px solid #f0f0f1;
+	font-size: 13px;
+}
+
+.wsic-card-footer a {
+	text-decoration: none;
+}
+
+.wsic-card-footer a:hover {
+	text-decoration: underline;
+}
+
 .wsic-description {
 	color: #646970;
 	margin-bottom: 16px;
