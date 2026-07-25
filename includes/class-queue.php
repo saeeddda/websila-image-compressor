@@ -1,0 +1,1046 @@
+<?php
+/**
+ * Processing queue and scheduled compression.
+ *
+ * @package WebsilaImageCompressor
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Class WSIC_Queue
+ */
+class WSIC_Queue {
+
+	const TABLE_SUFFIX   = 'wsic_queue';
+	const STATE_OPTION   = 'wsic_queue_state';
+	const CRON_HOOK      = 'wsic_process_queue_cron';
+	const CRON_CONTINUE  = 'wsic_process_queue_continue';
+	const DB_VERSION_KEY = 'wsic_queue_db_version';
+	const DB_VERSION     = '1.0';
+
+	/**
+	 * Singleton instance.
+	 *
+	 * @var WSIC_Queue|null
+	 */
+	private static $instance = null;
+
+	/**
+	 * Settings instance.
+	 *
+	 * @var WSIC_Settings
+	 */
+	private $settings;
+
+	/**
+	 * Logger instance.
+	 *
+	 * @var WSIC_Logger
+	 */
+	private $logger;
+
+	/**
+	 * Get singleton instance.
+	 *
+	 * @return WSIC_Queue
+	 */
+	public static function instance() {
+		if ( null === self::$instance ) {
+			self::$instance = new self();
+		}
+		return self::$instance;
+	}
+
+	/**
+	 * Default runtime state.
+	 *
+	 * @return array
+	 */
+	public static function get_default_state() {
+		return array(
+			'paused'         => false,
+			'last_run'       => 0,
+			'last_processed' => 0,
+			'last_failed'    => 0,
+			'last_message'   => '',
+		);
+	}
+
+	/**
+	 * Constructor.
+	 */
+	private function __construct() {
+		$this->settings = WSIC_Settings::instance();
+		$this->logger   = WSIC_Logger::instance();
+
+		add_action( 'init', array( $this, 'maybe_upgrade_db' ) );
+		add_action( self::CRON_HOOK, array( $this, 'cron_process' ) );
+		add_action( self::CRON_CONTINUE, array( $this, 'cron_process' ) );
+
+		add_action( 'wp_ajax_wsic_queue_status', array( $this, 'ajax_status' ) );
+		add_action( 'wp_ajax_wsic_queue_process', array( $this, 'ajax_process' ) );
+		add_action( 'wp_ajax_wsic_queue_pause', array( $this, 'ajax_pause' ) );
+		add_action( 'wp_ajax_wsic_queue_resume', array( $this, 'ajax_resume' ) );
+		add_action( 'wp_ajax_wsic_queue_clear', array( $this, 'ajax_clear' ) );
+		add_action( 'wp_ajax_wsic_queue_retry_failed', array( $this, 'ajax_retry_failed' ) );
+		add_action( 'wp_ajax_wsic_queue_remove_item', array( $this, 'ajax_remove_item' ) );
+		add_action( 'wp_ajax_wsic_queue_set_priority', array( $this, 'ajax_set_priority' ) );
+		add_action( 'wp_ajax_wsic_queue_enqueue_unprocessed', array( $this, 'ajax_enqueue_unprocessed' ) );
+		add_action( 'wp_ajax_wsic_queue_list', array( $this, 'ajax_list' ) );
+	}
+
+	/**
+	 * Queue table name.
+	 *
+	 * @return string
+	 */
+	public function table_name() {
+		global $wpdb;
+		return $wpdb->prefix . self::TABLE_SUFFIX;
+	}
+
+	/**
+	 * Create or upgrade queue table.
+	 */
+	public function create_table() {
+		global $wpdb;
+
+		$table           = $this->table_name();
+		$charset_collate = $wpdb->get_charset_collate();
+
+		$sql = "CREATE TABLE {$table} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			attachment_id bigint(20) unsigned NOT NULL,
+			status varchar(20) NOT NULL DEFAULT 'pending',
+			priority int(11) NOT NULL DEFAULT 10,
+			attempts smallint(5) unsigned NOT NULL DEFAULT 0,
+			error_message text NULL,
+			created_at datetime NOT NULL,
+			updated_at datetime NOT NULL,
+			processed_at datetime NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY attachment_id (attachment_id),
+			KEY status_priority (status, priority, id),
+			KEY status (status)
+		) {$charset_collate};";
+
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		dbDelta( $sql );
+
+		update_option( self::DB_VERSION_KEY, self::DB_VERSION );
+	}
+
+	/**
+	 * Ensure DB schema exists.
+	 */
+	public function maybe_upgrade_db() {
+		if ( get_option( self::DB_VERSION_KEY ) !== self::DB_VERSION ) {
+			$this->create_table();
+		}
+	}
+
+	/**
+	 * Whether queue mode is enabled (defer upload processing).
+	 *
+	 * @return bool
+	 */
+	public function is_enabled() {
+		return (bool) $this->settings->get( 'queue_enabled', false );
+	}
+
+	/**
+	 * Whether queue processing is paused.
+	 *
+	 * @return bool
+	 */
+	public function is_paused() {
+		$state = $this->get_state();
+		return ! empty( $state['paused'] );
+	}
+
+	/**
+	 * Get runtime state.
+	 *
+	 * @return array
+	 */
+	public function get_state() {
+		return wp_parse_args(
+			get_option( self::STATE_OPTION, array() ),
+			self::get_default_state()
+		);
+	}
+
+	/**
+	 * Update runtime state.
+	 *
+	 * @param array $state Partial state.
+	 */
+	public function update_state( array $state ) {
+		$merged = wp_parse_args( $state, $this->get_state() );
+		update_option( self::STATE_OPTION, $merged, false );
+	}
+
+	/**
+	 * Enqueue an attachment for later processing.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @param int $priority      Higher = sooner. Default 10.
+	 * @return bool|WP_Error
+	 */
+	public function enqueue( $attachment_id, $priority = 10 ) {
+		global $wpdb;
+
+		$attachment_id = absint( $attachment_id );
+		if ( ! $attachment_id ) {
+			return new WP_Error( 'wsic_queue_invalid', __( 'شناسه پیوست نامعتبر است.', 'websila-image-compressor' ) );
+		}
+
+		if ( get_post_meta( $attachment_id, '_wsic_processed', true ) ) {
+			return true;
+		}
+
+		$table   = $this->table_name();
+		$now     = current_time( 'mysql' );
+		$existing = $wpdb->get_row(
+			$wpdb->prepare( "SELECT id, status FROM {$table} WHERE attachment_id = %d", $attachment_id ),
+			ARRAY_A
+		);
+
+		if ( $existing ) {
+			if ( in_array( $existing['status'], array( 'pending', 'processing' ), true ) ) {
+				return true;
+			}
+
+			$wpdb->update(
+				$table,
+				array(
+					'status'        => 'pending',
+					'priority'      => (int) $priority,
+					'attempts'      => 0,
+					'error_message' => null,
+					'updated_at'    => $now,
+					'processed_at'  => null,
+				),
+				array( 'id' => (int) $existing['id'] ),
+				array( '%s', '%d', '%d', '%s', '%s', '%s' ),
+				array( '%d' )
+			);
+
+			update_post_meta( $attachment_id, '_wsic_queue_status', 'pending' );
+			return true;
+		}
+
+		$inserted = $wpdb->insert(
+			$table,
+			array(
+				'attachment_id' => $attachment_id,
+				'status'        => 'pending',
+				'priority'      => (int) $priority,
+				'attempts'      => 0,
+				'created_at'    => $now,
+				'updated_at'    => $now,
+			),
+			array( '%d', '%s', '%d', '%d', '%s', '%s' )
+		);
+
+		if ( false === $inserted ) {
+			$this->logger->error(
+				'Queue enqueue failed',
+				$wpdb->last_error,
+				array( 'attachment_id' => $attachment_id, 'step' => 'queue' )
+			);
+			return new WP_Error( 'wsic_queue_insert', __( 'افزودن به صف ناموفق بود.', 'websila-image-compressor' ) );
+		}
+
+		update_post_meta( $attachment_id, '_wsic_queue_status', 'pending' );
+
+		$this->logger->info(
+			'Queued attachment',
+			sprintf( 'Attachment #%d added to queue', $attachment_id ),
+			array( 'attachment_id' => $attachment_id, 'step' => 'queue' )
+		);
+
+		return true;
+	}
+
+	/**
+	 * Count items by status.
+	 *
+	 * @param string|null $status Optional status filter.
+	 * @return int|array
+	 */
+	public function count( $status = null ) {
+		global $wpdb;
+		$table = $this->table_name();
+
+		if ( null !== $status ) {
+			return (int) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT COUNT(*) FROM {$table} WHERE status = %s",
+					$status
+				)
+			);
+		}
+
+		$rows = $wpdb->get_results(
+			"SELECT status, COUNT(*) AS cnt FROM {$table} GROUP BY status",
+			ARRAY_A
+		);
+
+		$counts = array(
+			'pending'    => 0,
+			'processing' => 0,
+			'completed'  => 0,
+			'failed'     => 0,
+			'cancelled'  => 0,
+			'total'      => 0,
+		);
+
+		if ( is_array( $rows ) ) {
+			foreach ( $rows as $row ) {
+				$key = $row['status'];
+				$cnt = (int) $row['cnt'];
+				if ( isset( $counts[ $key ] ) ) {
+					$counts[ $key ] = $cnt;
+				}
+				$counts['total'] += $cnt;
+			}
+		}
+
+		return $counts;
+	}
+
+	/**
+	 * Fetch queue items for admin UI.
+	 *
+	 * @param array $args Query args.
+	 * @return array{items: array, total: int}
+	 */
+	public function get_items( array $args = array() ) {
+		global $wpdb;
+
+		$defaults = array(
+			'status'   => '',
+			'page'     => 1,
+			'per_page' => 20,
+			'orderby'  => 'priority',
+			'order'    => 'DESC',
+		);
+		$args     = wp_parse_args( $args, $defaults );
+
+		$table    = $this->table_name();
+		$where    = '1=1';
+		$params   = array();
+		$per_page = min( 100, max( 1, (int) $args['per_page'] ) );
+		$page     = max( 1, (int) $args['page'] );
+		$offset   = ( $page - 1 ) * $per_page;
+
+		if ( $args['status'] ) {
+			$where   .= ' AND status = %s';
+			$params[] = sanitize_key( $args['status'] );
+		}
+
+		$allowed_orderby = array( 'priority', 'id', 'created_at', 'updated_at', 'attempts', 'status' );
+		$orderby         = in_array( $args['orderby'], $allowed_orderby, true ) ? $args['orderby'] : 'priority';
+		$order           = 'ASC' === strtoupper( $args['order'] ) ? 'ASC' : 'DESC';
+
+		$count_sql = "SELECT COUNT(*) FROM {$table} WHERE {$where}";
+		$total     = empty( $params )
+			? (int) $wpdb->get_var( $count_sql )
+			: (int) $wpdb->get_var( $wpdb->prepare( $count_sql, $params ) );
+
+		$sql = "SELECT * FROM {$table} WHERE {$where} ORDER BY {$orderby} {$order}, id ASC LIMIT %d OFFSET %d";
+		$params[] = $per_page;
+		$params[] = $offset;
+
+		$items = $wpdb->get_results( $wpdb->prepare( $sql, $params ), ARRAY_A );
+
+		return array(
+			'items' => is_array( $items ) ? $items : array(),
+			'total' => $total,
+		);
+	}
+
+	/**
+	 * Claim next pending batch for processing.
+	 *
+	 * @param int $limit Batch size.
+	 * @return array
+	 */
+	public function claim_batch( $limit = 5 ) {
+		global $wpdb;
+
+		if ( $this->is_paused() ) {
+			return array();
+		}
+
+		$table = $this->table_name();
+		$limit = min( 50, max( 1, (int) $limit ) );
+		$now   = current_time( 'mysql' );
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT id FROM {$table}
+				WHERE status = 'pending'
+				ORDER BY priority DESC, id ASC
+				LIMIT %d",
+				$limit
+			)
+		);
+
+		if ( empty( $ids ) ) {
+			return array();
+		}
+
+		$claimed = array();
+		foreach ( $ids as $id ) {
+			$updated = $wpdb->update(
+				$table,
+				array(
+					'status'     => 'processing',
+					'updated_at' => $now,
+				),
+				array(
+					'id'     => (int) $id,
+					'status' => 'pending',
+				),
+				array( '%s', '%s' ),
+				array( '%d', '%s' )
+			);
+
+			if ( $updated ) {
+				$row = $wpdb->get_row(
+					$wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ),
+					ARRAY_A
+				);
+				if ( $row ) {
+					$claimed[] = $row;
+					update_post_meta( (int) $row['attachment_id'], '_wsic_queue_status', 'processing' );
+				}
+			}
+		}
+
+		return $claimed;
+	}
+
+	/**
+	 * Process a claimed queue row.
+	 *
+	 * @param array $row Queue row.
+	 * @return bool
+	 */
+	public function process_row( array $row ) {
+		global $wpdb;
+
+		$table         = $this->table_name();
+		$attachment_id = (int) $row['attachment_id'];
+		$attempts      = (int) $row['attempts'] + 1;
+		$max_retries   = max( 1, (int) $this->settings->get( 'queue_max_retries', 3 ) );
+		$now           = current_time( 'mysql' );
+
+		$wpdb->update(
+			$table,
+			array(
+				'attempts'   => $attempts,
+				'updated_at' => $now,
+			),
+			array( 'id' => (int) $row['id'] ),
+			array( '%d', '%s' ),
+			array( '%d' )
+		);
+
+		$result = WSIC_Batch_Optimizer::instance()->process_attachment( $attachment_id );
+
+		if ( is_wp_error( $result ) ) {
+			$message = $result->get_error_message();
+			$status  = $attempts >= $max_retries ? 'failed' : 'pending';
+
+			$wpdb->update(
+				$table,
+				array(
+					'status'        => $status,
+					'error_message' => $message,
+					'updated_at'    => $now,
+					'processed_at'  => 'failed' === $status ? $now : null,
+				),
+				array( 'id' => (int) $row['id'] ),
+				array( '%s', '%s', '%s', '%s' ),
+				array( '%d' )
+			);
+
+			update_post_meta( $attachment_id, '_wsic_queue_status', $status );
+
+			$this->logger->warning(
+				'Queue item failed',
+				$message,
+				array(
+					'attachment_id' => $attachment_id,
+					'attempts'      => $attempts,
+					'status'        => $status,
+					'step'          => 'queue',
+				)
+			);
+
+			return false;
+		}
+
+		$wpdb->update(
+			$table,
+			array(
+				'status'        => 'completed',
+				'error_message' => null,
+				'updated_at'    => $now,
+				'processed_at'  => $now,
+			),
+			array( 'id' => (int) $row['id'] ),
+			array( '%s', '%s', '%s', '%s' ),
+			array( '%d' )
+		);
+
+		update_post_meta( $attachment_id, '_wsic_queue_status', 'completed' );
+		return true;
+	}
+
+	/**
+	 * Process next batch of queue items.
+	 *
+	 * @param int|null $limit Optional override for batch size.
+	 * @return array{processed:int,failed:int,remaining:int,paused:bool}
+	 */
+	public function process_batch( $limit = null ) {
+		if ( $this->is_paused() ) {
+			return array(
+				'processed' => 0,
+				'failed'    => 0,
+				'remaining' => $this->count( 'pending' ),
+				'paused'    => true,
+			);
+		}
+
+		if ( null === $limit ) {
+			$limit = (int) $this->settings->get( 'queue_batch_size', 5 );
+		}
+
+		$rows      = $this->claim_batch( $limit );
+		$processed = 0;
+		$failed    = 0;
+
+		foreach ( $rows as $row ) {
+			if ( $this->process_row( $row ) ) {
+				$processed++;
+			} else {
+				$failed++;
+			}
+		}
+
+		$this->update_state( array(
+			'last_run'       => time(),
+			'last_processed' => $processed,
+			'last_failed'    => $failed,
+			'last_message'   => sprintf(
+				/* translators: 1: processed count, 2: failed count */
+				__( 'آخرین اجرا: %1$d موفق، %2$d ناموفق', 'websila-image-compressor' ),
+				$processed,
+				$failed
+			),
+		) );
+
+		$remaining = $this->count( 'pending' );
+
+		return array(
+			'processed' => $processed,
+			'failed'    => $failed,
+			'remaining' => $remaining,
+			'paused'    => false,
+		);
+	}
+
+	/**
+	 * Cron callback.
+	 */
+	public function cron_process() {
+		if ( $this->is_paused() ) {
+			return;
+		}
+
+		// Day-of-week gate only for the main daily schedule.
+		if ( current_action() === self::CRON_HOOK && ! $this->is_allowed_day_today() ) {
+			$this->logger->info( 'Queue cron skipped', 'Today is not in allowed schedule days', array( 'step' => 'queue' ) );
+			return;
+		}
+
+		// Allow continue hook even if schedule was disabled mid-run; main daily requires schedule.
+		if ( current_action() === self::CRON_HOOK && ! $this->settings->get( 'queue_schedule_enabled', false ) ) {
+			return;
+		}
+
+		$result = $this->process_batch();
+
+		$auto_continue = (bool) $this->settings->get( 'queue_auto_continue', true );
+		if ( $auto_continue && $result['remaining'] > 0 && ! $this->is_paused() ) {
+			if ( ! wp_next_scheduled( self::CRON_CONTINUE ) ) {
+				wp_schedule_single_event( time() + 30, self::CRON_CONTINUE );
+			}
+		}
+	}
+
+	/**
+	 * Whether today is allowed for scheduled runs.
+	 *
+	 * @return bool
+	 */
+	public function is_allowed_day_today() {
+		$days = $this->settings->get( 'queue_schedule_days', array( 0, 1, 2, 3, 4, 5, 6 ) );
+		if ( empty( $days ) || ! is_array( $days ) ) {
+			return true;
+		}
+
+		$days    = array_map( 'intval', $days );
+		$weekday = (int) wp_date( 'w' ); // 0=Sunday … 6=Saturday in site timezone.
+
+		return in_array( $weekday, $days, true );
+	}
+
+	/**
+	 * Next timestamp for scheduled daily run (site timezone).
+	 *
+	 * @return int
+	 */
+	public function next_scheduled_timestamp() {
+		$time = $this->settings->get( 'queue_schedule_time', '02:00' );
+		if ( ! preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $time, $m ) ) {
+			$time = '02:00';
+			$m    = array( '02:00', '02', '00' );
+		}
+
+		$tz      = wp_timezone();
+		$now     = new DateTimeImmutable( 'now', $tz );
+		$today   = $now->setTime( (int) $m[1], (int) $m[2], 0 );
+		$candidate = $today;
+
+		if ( $candidate <= $now ) {
+			$candidate = $today->modify( '+1 day' );
+		}
+
+		// Advance until an allowed weekday.
+		for ( $i = 0; $i < 8; $i++ ) {
+			$w = (int) $candidate->format( 'w' );
+			$days = $this->settings->get( 'queue_schedule_days', array( 0, 1, 2, 3, 4, 5, 6 ) );
+			if ( empty( $days ) || in_array( $w, array_map( 'intval', (array) $days ), true ) ) {
+				break;
+			}
+			$candidate = $candidate->modify( '+1 day' );
+		}
+
+		return $candidate->getTimestamp();
+	}
+
+	/**
+	 * Schedule or clear WP-Cron based on settings.
+	 */
+	public function reschedule_cron() {
+		$this->unschedule_cron();
+
+		if ( ! $this->settings->get( 'queue_schedule_enabled', false ) ) {
+			return;
+		}
+
+		$timestamp = $this->next_scheduled_timestamp();
+		wp_schedule_event( $timestamp, 'daily', self::CRON_HOOK );
+	}
+
+	/**
+	 * Clear scheduled cron events.
+	 */
+	public function unschedule_cron() {
+		$timestamp = wp_next_scheduled( self::CRON_HOOK );
+		while ( $timestamp ) {
+			wp_unschedule_event( $timestamp, self::CRON_HOOK );
+			$timestamp = wp_next_scheduled( self::CRON_HOOK );
+		}
+
+		$continue = wp_next_scheduled( self::CRON_CONTINUE );
+		while ( $continue ) {
+			wp_unschedule_event( $continue, self::CRON_CONTINUE );
+			$continue = wp_next_scheduled( self::CRON_CONTINUE );
+		}
+	}
+
+	/**
+	 * Next cron timestamp for display.
+	 *
+	 * @return int|false
+	 */
+	public function get_next_cron_time() {
+		return wp_next_scheduled( self::CRON_HOOK );
+	}
+
+	/**
+	 * Pause queue processing.
+	 */
+	public function pause() {
+		$this->update_state( array( 'paused' => true ) );
+	}
+
+	/**
+	 * Resume queue processing.
+	 */
+	public function resume() {
+		$this->update_state( array( 'paused' => false ) );
+	}
+
+	/**
+	 * Clear pending (and optionally processing) items.
+	 *
+	 * @param bool $include_processing Also clear processing rows.
+	 * @return int Rows affected.
+	 */
+	public function clear_pending( $include_processing = true ) {
+		global $wpdb;
+
+		$table = $this->table_name();
+
+		if ( $include_processing ) {
+			$ids = $wpdb->get_col(
+				"SELECT attachment_id FROM {$table} WHERE status IN ('pending','processing')"
+			);
+			$deleted = $wpdb->query(
+				"DELETE FROM {$table} WHERE status IN ('pending','processing')"
+			);
+		} else {
+			$ids = $wpdb->get_col(
+				"SELECT attachment_id FROM {$table} WHERE status = 'pending'"
+			);
+			$deleted = $wpdb->query(
+				"DELETE FROM {$table} WHERE status = 'pending'"
+			);
+		}
+
+		if ( is_array( $ids ) ) {
+			foreach ( $ids as $attachment_id ) {
+				delete_post_meta( (int) $attachment_id, '_wsic_queue_status' );
+			}
+		}
+
+		return (int) $deleted;
+	}
+
+	/**
+	 * Retry all failed items.
+	 *
+	 * @return int
+	 */
+	public function retry_failed() {
+		global $wpdb;
+
+		$table = $this->table_name();
+		$now   = current_time( 'mysql' );
+
+		$ids = $wpdb->get_col( "SELECT attachment_id FROM {$table} WHERE status = 'failed'" );
+
+		$updated = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$table}
+				SET status = 'pending', attempts = 0, error_message = NULL, updated_at = %s, processed_at = NULL
+				WHERE status = 'failed'",
+				$now
+			)
+		);
+
+		if ( is_array( $ids ) ) {
+			foreach ( $ids as $attachment_id ) {
+				update_post_meta( (int) $attachment_id, '_wsic_queue_status', 'pending' );
+			}
+		}
+
+		return (int) $updated;
+	}
+
+	/**
+	 * Remove a single queue item.
+	 *
+	 * @param int $id Queue row ID.
+	 * @return bool
+	 */
+	public function remove_item( $id ) {
+		global $wpdb;
+
+		$table = $this->table_name();
+		$row   = $wpdb->get_row(
+			$wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $id ),
+			ARRAY_A
+		);
+
+		if ( ! $row ) {
+			return false;
+		}
+
+		$wpdb->delete( $table, array( 'id' => (int) $id ), array( '%d' ) );
+		delete_post_meta( (int) $row['attachment_id'], '_wsic_queue_status' );
+		return true;
+	}
+
+	/**
+	 * Set item priority.
+	 *
+	 * @param int $id       Queue row ID.
+	 * @param int $priority Priority value.
+	 * @return bool
+	 */
+	public function set_priority( $id, $priority ) {
+		global $wpdb;
+
+		$priority = max( 0, min( 100, (int) $priority ) );
+		$updated  = $wpdb->update(
+			$this->table_name(),
+			array(
+				'priority'   => $priority,
+				'updated_at' => current_time( 'mysql' ),
+			),
+			array( 'id' => absint( $id ) ),
+			array( '%d', '%s' ),
+			array( '%d' )
+		);
+
+		return false !== $updated;
+	}
+
+	/**
+	 * Enqueue all unprocessed media library images.
+	 *
+	 * @param int $limit Max to enqueue in one call.
+	 * @return int Number enqueued.
+	 */
+	public function enqueue_unprocessed( $limit = 200 ) {
+		$ids = WSIC_Batch_Optimizer::instance()->get_unprocessed_batch( $limit, 0 );
+		$n   = 0;
+
+		foreach ( $ids as $id ) {
+			$result = $this->enqueue( $id );
+			if ( ! is_wp_error( $result ) ) {
+				$n++;
+			}
+		}
+
+		return $n;
+	}
+
+	/**
+	 * Summary payload for admin/AJAX.
+	 *
+	 * @return array
+	 */
+	public function get_summary() {
+		$counts   = $this->count();
+		$state    = $this->get_state();
+		$next     = $this->get_next_cron_time();
+		$settings = $this->settings->get_all();
+
+		return array(
+			'enabled'           => $this->is_enabled(),
+			'schedule_enabled'  => ! empty( $settings['queue_schedule_enabled'] ),
+			'schedule_time'     => $settings['queue_schedule_time'] ?? '02:00',
+			'schedule_days'     => $settings['queue_schedule_days'] ?? array( 0, 1, 2, 3, 4, 5, 6 ),
+			'batch_size'        => (int) ( $settings['queue_batch_size'] ?? 5 ),
+			'max_retries'       => (int) ( $settings['queue_max_retries'] ?? 3 ),
+			'auto_continue'     => ! empty( $settings['queue_auto_continue'] ),
+			'paused'            => $this->is_paused(),
+			'counts'            => $counts,
+			'state'             => $state,
+			'next_cron'         => $next ? (int) $next : 0,
+			'next_cron_human'   => $next ? wp_date( 'Y-m-d H:i', $next ) : '',
+			'wp_cron_disabled'  => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
+		);
+	}
+
+	/**
+	 * Capability + nonce check for AJAX.
+	 *
+	 * @return true|void
+	 */
+	private function assert_ajax() {
+		check_ajax_referer( 'wsic_queue_nonce', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'دسترسی غیرمجاز.', 'websila-image-compressor' ) ) );
+		}
+
+		return true;
+	}
+
+	/**
+	 * AJAX: queue summary.
+	 */
+	public function ajax_status() {
+		$this->assert_ajax();
+		wp_send_json_success( $this->get_summary() );
+	}
+
+	/**
+	 * AJAX: process one chunk manually.
+	 */
+	public function ajax_process() {
+		$this->assert_ajax();
+
+		$result = $this->process_batch();
+		wp_send_json_success( array_merge( $result, array(
+			'summary' => $this->get_summary(),
+			'message' => $result['paused']
+				? __( 'صف متوقف است.', 'websila-image-compressor' )
+				: sprintf(
+					/* translators: 1: processed, 2: failed, 3: remaining */
+					__( '%1$d پردازش شد، %2$d ناموفق، %3$d باقی‌مانده.', 'websila-image-compressor' ),
+					$result['processed'],
+					$result['failed'],
+					$result['remaining']
+				),
+		) ) );
+	}
+
+	/**
+	 * AJAX: pause.
+	 */
+	public function ajax_pause() {
+		$this->assert_ajax();
+		$this->pause();
+		wp_send_json_success( array(
+			'message' => __( 'صف متوقف شد.', 'websila-image-compressor' ),
+			'summary' => $this->get_summary(),
+		) );
+	}
+
+	/**
+	 * AJAX: resume.
+	 */
+	public function ajax_resume() {
+		$this->assert_ajax();
+		$this->resume();
+		wp_send_json_success( array(
+			'message' => __( 'صف از سر گرفته شد.', 'websila-image-compressor' ),
+			'summary' => $this->get_summary(),
+		) );
+	}
+
+	/**
+	 * AJAX: clear pending.
+	 */
+	public function ajax_clear() {
+		$this->assert_ajax();
+		$deleted = $this->clear_pending( true );
+		wp_send_json_success( array(
+			'message' => sprintf(
+				/* translators: %d: deleted count */
+				__( '%d آیتم از صف حذف شد.', 'websila-image-compressor' ),
+				$deleted
+			),
+			'summary' => $this->get_summary(),
+		) );
+	}
+
+	/**
+	 * AJAX: retry failed.
+	 */
+	public function ajax_retry_failed() {
+		$this->assert_ajax();
+		$n = $this->retry_failed();
+		wp_send_json_success( array(
+			'message' => sprintf(
+				/* translators: %d: count */
+				__( '%d آیتم ناموفق دوباره در صف قرار گرفت.', 'websila-image-compressor' ),
+				$n
+			),
+			'summary' => $this->get_summary(),
+		) );
+	}
+
+	/**
+	 * AJAX: remove one item.
+	 */
+	public function ajax_remove_item() {
+		$this->assert_ajax();
+		$id = absint( $_POST['id'] ?? 0 );
+		$ok = $this->remove_item( $id );
+		if ( ! $ok ) {
+			wp_send_json_error( array( 'message' => __( 'آیتم یافت نشد.', 'websila-image-compressor' ) ) );
+		}
+		wp_send_json_success( array(
+			'message' => __( 'آیتم حذف شد.', 'websila-image-compressor' ),
+			'summary' => $this->get_summary(),
+		) );
+	}
+
+	/**
+	 * AJAX: set priority.
+	 */
+	public function ajax_set_priority() {
+		$this->assert_ajax();
+		$id       = absint( $_POST['id'] ?? 0 );
+		$priority = absint( $_POST['priority'] ?? 10 );
+		$ok       = $this->set_priority( $id, $priority );
+		if ( ! $ok ) {
+			wp_send_json_error( array( 'message' => __( 'به‌روزرسانی اولویت ناموفق بود.', 'websila-image-compressor' ) ) );
+		}
+		wp_send_json_success( array(
+			'message' => __( 'اولویت به‌روز شد.', 'websila-image-compressor' ),
+			'summary' => $this->get_summary(),
+		) );
+	}
+
+	/**
+	 * AJAX: enqueue unprocessed media.
+	 */
+	public function ajax_enqueue_unprocessed() {
+		$this->assert_ajax();
+		$n = $this->enqueue_unprocessed( 500 );
+		wp_send_json_success( array(
+			'message' => sprintf(
+				/* translators: %d: count */
+				__( '%d تصویر به صف اضافه شد.', 'websila-image-compressor' ),
+				$n
+			),
+			'summary' => $this->get_summary(),
+		) );
+	}
+
+	/**
+	 * AJAX: list items.
+	 */
+	public function ajax_list() {
+		$this->assert_ajax();
+
+		$status = sanitize_key( $_POST['status'] ?? '' );
+		$page   = absint( $_POST['page'] ?? 1 );
+		$result = $this->get_items( array(
+			'status'   => $status,
+			'page'     => $page,
+			'per_page' => 20,
+		) );
+
+		$items = array();
+		foreach ( $result['items'] as $row ) {
+			$attachment_id = (int) $row['attachment_id'];
+			$title         = get_the_title( $attachment_id );
+			$items[]       = array(
+				'id'            => (int) $row['id'],
+				'attachment_id' => $attachment_id,
+				'title'         => $title ? $title : sprintf( '#%d', $attachment_id ),
+				'edit_link'     => get_edit_post_link( $attachment_id, 'raw' ),
+				'status'        => $row['status'],
+				'priority'      => (int) $row['priority'],
+				'attempts'      => (int) $row['attempts'],
+				'error_message' => $row['error_message'],
+				'created_at'    => $row['created_at'],
+				'updated_at'    => $row['updated_at'],
+				'processed_at'  => $row['processed_at'],
+			);
+		}
+
+		wp_send_json_success( array(
+			'items'   => $items,
+			'total'   => $result['total'],
+			'summary' => $this->get_summary(),
+		) );
+	}
+}

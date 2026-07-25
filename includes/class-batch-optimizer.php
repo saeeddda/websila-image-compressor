@@ -195,6 +195,18 @@ class WSIC_Batch_Optimizer {
 	 * @return bool|WP_Error
 	 */
 	private function do_process_attachment( $attachment_id ) {
+		return WSIC_Upload_Handler::with_immediate_processing( function () use ( $attachment_id ) {
+			return $this->do_process_attachment_inner( $attachment_id );
+		} );
+	}
+
+	/**
+	 * Internal attachment processing (always immediate).
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return bool|WP_Error
+	 */
+	private function do_process_attachment_inner( $attachment_id ) {
 		$file_path = get_attached_file( $attachment_id );
 
 		if ( ! $file_path || ! file_exists( $file_path ) ) {

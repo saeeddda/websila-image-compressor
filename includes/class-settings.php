@@ -67,6 +67,13 @@ class WSIC_Settings {
 			'log_level'            => 'error',
 			'log_retention_days'   => 14,
 			'log_include_trace'    => true,
+			'queue_enabled'          => false,
+			'queue_schedule_enabled' => false,
+			'queue_schedule_time'    => '02:00',
+			'queue_schedule_days'    => array( 0, 1, 2, 3, 4, 5, 6 ),
+			'queue_batch_size'       => 5,
+			'queue_max_retries'      => 3,
+			'queue_auto_continue'    => true,
 		);
 	}
 
@@ -157,7 +164,13 @@ class WSIC_Settings {
 		$sanitized      = $this->sanitize( $new_settings );
 		$merged         = wp_parse_args( $sanitized, $this->get_all() );
 		$this->settings = $merged;
-		return update_option( self::OPTION_KEY, $merged );
+		$result         = update_option( self::OPTION_KEY, $merged );
+
+		if ( class_exists( 'WSIC_Queue' ) ) {
+			WSIC_Queue::instance()->reschedule_cron();
+		}
+
+		return $result;
 	}
 
 	/**
@@ -196,6 +209,31 @@ class WSIC_Settings {
 		$output['log_level']          = in_array( $level, array( 'debug', 'info', 'warning', 'error' ), true ) ? $level : 'error';
 		$output['log_retention_days'] = min( 365, max( 1, absint( $input['log_retention_days'] ?? 14 ) ) );
 		$output['log_include_trace']  = ! empty( $input['log_include_trace'] );
+
+		$output['queue_enabled']          = ! empty( $input['queue_enabled'] );
+		$output['queue_schedule_enabled'] = ! empty( $input['queue_schedule_enabled'] );
+
+		$schedule_time = sanitize_text_field( $input['queue_schedule_time'] ?? '02:00' );
+		if ( ! preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $schedule_time ) ) {
+			$schedule_time = '02:00';
+		}
+		$output['queue_schedule_time'] = $schedule_time;
+
+		$days = array();
+		if ( isset( $input['queue_schedule_days'] ) && is_array( $input['queue_schedule_days'] ) ) {
+			foreach ( $input['queue_schedule_days'] as $day ) {
+				$day = absint( $day );
+				if ( $day <= 6 ) {
+					$days[] = $day;
+				}
+			}
+			$days = array_values( array_unique( $days ) );
+		}
+		$output['queue_schedule_days'] = ! empty( $days ) ? $days : array( 0, 1, 2, 3, 4, 5, 6 );
+
+		$output['queue_batch_size']    = min( 50, max( 1, absint( $input['queue_batch_size'] ?? 5 ) ) );
+		$output['queue_max_retries']   = min( 10, max( 1, absint( $input['queue_max_retries'] ?? 3 ) ) );
+		$output['queue_auto_continue'] = ! empty( $input['queue_auto_continue'] );
 
 		return $output;
 	}

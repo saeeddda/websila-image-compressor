@@ -20,6 +20,13 @@ class WSIC_Upload_Handler {
 	private static $instance = null;
 
 	/**
+	 * When true, skip queue deferral (used while processing queue/batch items).
+	 *
+	 * @var bool
+	 */
+	private static $force_immediate = false;
+
+	/**
 	 * Validator instance.
 	 *
 	 * @var WSIC_Validator
@@ -67,6 +74,31 @@ class WSIC_Upload_Handler {
 	 * @var array
 	 */
 	private static $pending_paths = array();
+
+	/**
+	 * Run a callback with immediate processing (ignore queue deferral).
+	 *
+	 * @param callable $callback Callback.
+	 * @return mixed
+	 */
+	public static function with_immediate_processing( $callback ) {
+		$previous               = self::$force_immediate;
+		self::$force_immediate = true;
+		try {
+			return $callback();
+		} finally {
+			self::$force_immediate = $previous;
+		}
+	}
+
+	/**
+	 * Whether upload processing should be deferred to the queue.
+	 *
+	 * @return bool
+	 */
+	private function should_defer_to_queue() {
+		return ! self::$force_immediate && WSIC_Queue::instance()->is_enabled();
+	}
 
 	/**
 	 * Get singleton instance.
@@ -136,6 +168,11 @@ class WSIC_Upload_Handler {
 		}
 
 		if ( ! $this->is_processable_mime( $upload['type'] ?? '' ) ) {
+			return $upload;
+		}
+
+		// Queue mode: defer compression until scheduled/manual queue processing.
+		if ( $this->should_defer_to_queue() ) {
 			return $upload;
 		}
 
@@ -253,6 +290,18 @@ class WSIC_Upload_Handler {
 	 */
 	private function do_process_thumbnails( array $metadata, $attachment_id ) {
 		if ( empty( $metadata['file'] ) ) {
+			return $metadata;
+		}
+
+		// Queue mode: keep original upload untouched and enqueue for later processing.
+		if ( $this->should_defer_to_queue() ) {
+			$result = WSIC_Queue::instance()->enqueue( (int) $attachment_id );
+			if ( is_wp_error( $result ) ) {
+				$this->logger->wp_error( $result, 'Failed to enqueue uploaded image', array(
+					'attachment_id' => $attachment_id,
+					'step'          => 'queue',
+				) );
+			}
 			return $metadata;
 		}
 

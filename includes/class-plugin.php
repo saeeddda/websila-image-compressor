@@ -50,6 +50,7 @@ class WSIC_Plugin {
 		require_once WSIC_PLUGIN_DIR . 'includes/class-image-processor.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-upload-handler.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-batch-optimizer.php';
+		require_once WSIC_PLUGIN_DIR . 'includes/class-queue.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-media-library.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-frontend-delivery.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-format-cleaner.php';
@@ -64,6 +65,7 @@ class WSIC_Plugin {
 	 */
 	private function init_hooks() {
 		register_activation_hook( WSIC_PLUGIN_FILE, array( $this, 'activate' ) );
+		register_deactivation_hook( WSIC_PLUGIN_FILE, array( $this, 'deactivate' ) );
 
 		add_action( 'plugins_loaded', array( $this, 'load_textdomain' ) );
 		add_filter( 'wp_image_editors', array( 'WSIC_Image_Processor', 'filter_image_editors' ) );
@@ -73,6 +75,7 @@ class WSIC_Plugin {
 		WSIC_Statistics::instance();
 		WSIC_Upload_Handler::instance();
 		WSIC_Batch_Optimizer::instance();
+		WSIC_Queue::instance();
 		WSIC_Media_Library::instance();
 		WSIC_Frontend_Delivery::instance();
 		WSIC_Format_Cleaner::instance();
@@ -98,7 +101,20 @@ class WSIC_Plugin {
 			add_option( WSIC_Batch_Optimizer::STATE_OPTION, WSIC_Batch_Optimizer::get_default_state() );
 		}
 
+		if ( false === get_option( WSIC_Queue::STATE_OPTION ) ) {
+			add_option( WSIC_Queue::STATE_OPTION, WSIC_Queue::get_default_state() );
+		}
+
+		WSIC_Queue::instance()->create_table();
+		WSIC_Queue::instance()->reschedule_cron();
 		WSIC_Logger::instance()->ensure_log_dir();
+	}
+
+	/**
+	 * Plugin deactivation — clear cron events only.
+	 */
+	public function deactivate() {
+		WSIC_Queue::instance()->unschedule_cron();
 	}
 
 	/**

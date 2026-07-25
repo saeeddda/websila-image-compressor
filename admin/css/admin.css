@@ -351,6 +351,39 @@
 	color: #d63638;
 }
 
+.wsic-queue-actions {
+	margin-bottom: 10px;
+	flex-wrap: wrap;
+}
+
+.wsic-queue-filters {
+	display: flex;
+	gap: 12px;
+	align-items: center;
+	margin-bottom: 14px;
+	flex-wrap: wrap;
+}
+
+.wsic-queue-pagination {
+	margin-top: 12px;
+}
+
+.wsic-queue-error {
+	margin-top: 4px;
+	font-size: 11px;
+	color: #d63638;
+}
+
+.wsic-queue-failed {
+	background: #fcf0f1;
+	color: #d63638;
+}
+
+.wsic-queue-processing {
+	background: #f0f6fc;
+	color: #2271b1;
+}
+
 @media (max-width: 782px) {
 	.wsic-stats-grid {
 		grid-template-columns: repeat(2, 1fr);

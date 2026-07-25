@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Websila Image Compressor
  * Plugin URI:        https://websila.ir
- * Description:       بهینه‌سازی خودکار تصاویر قبل از ثبت در Media Library — Resize، Compression، WebP، AVIF و حذف EXIF.
+ * Description:       بهینه‌سازی خودکار تصاویر قبل از ثبت در Media Library — Resize، Compression، WebP، AVIF، صف پردازش و حذف EXIF.
  * Version:           1.0.0
  * Requires at least: 6.0
  * Requires PHP:      7.4

@@ -74,6 +74,15 @@ class WSIC_Admin {
 
 		add_submenu_page(
 			'websila-image-compressor',
+			__( 'صف پردازش', 'websila-image-compressor' ),
+			__( 'صف پردازش', 'websila-image-compressor' ),
+			'manage_options',
+			'wsic-queue',
+			array( $this, 'render_queue_page' )
+		);
+
+		add_submenu_page(
+			'websila-image-compressor',
 			__( 'لاگ‌ها', 'websila-image-compressor' ),
 			__( 'لاگ‌ها', 'websila-image-compressor' ),
 			'manage_options',
@@ -125,10 +134,11 @@ class WSIC_Admin {
 			'wsic-admin',
 			'wsicAdmin',
 			array(
-				'ajaxUrl'    => admin_url( 'admin-ajax.php' ),
-				'nonce'      => wp_create_nonce( 'wsic_admin_nonce' ),
-				'batchNonce' => wp_create_nonce( 'wsic_batch_nonce' ),
-				'i18n'       => array(
+				'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
+				'nonce'       => wp_create_nonce( 'wsic_admin_nonce' ),
+				'batchNonce'  => wp_create_nonce( 'wsic_batch_nonce' ),
+				'queueNonce'  => wp_create_nonce( 'wsic_queue_nonce' ),
+				'i18n'        => array(
 					'starting'          => __( 'در حال شروع...', 'websila-image-compressor' ),
 					'processing'        => __( 'در حال پردازش...', 'websila-image-compressor' ),
 					'completed'         => __( 'پردازش کامل شد!', 'websila-image-compressor' ),
@@ -140,6 +150,23 @@ class WSIC_Admin {
 					'confirmDeleteWebp' => __( 'همه فایل‌های WebP تولیدشده حذف شوند؟ این عمل برگشت‌پذیر نیست.', 'websila-image-compressor' ),
 					'confirmDeleteAvif' => __( 'همه فایل‌های AVIF تولیدشده حذف شوند؟ این عمل برگشت‌پذیر نیست.', 'websila-image-compressor' ),
 					'deleting'          => __( 'در حال حذف...', 'websila-image-compressor' ),
+					'confirmClearQueue' => __( 'همه آیتم‌های در انتظار از صف حذف شوند؟', 'websila-image-compressor' ),
+					'confirmRemoveItem' => __( 'این آیتم از صف حذف شود؟', 'websila-image-compressor' ),
+					'queueEmpty'        => __( 'صف خالی است.', 'websila-image-compressor' ),
+					'queuePaused'       => __( 'صف متوقف است.', 'websila-image-compressor' ),
+					'noItems'           => __( 'آیتمی یافت نشد.', 'websila-image-compressor' ),
+					'priorityUpdated'   => __( 'اولویت به‌روز شد.', 'websila-image-compressor' ),
+					'statusPending'     => __( 'در انتظار', 'websila-image-compressor' ),
+					'statusProcessing'  => __( 'در حال پردازش', 'websila-image-compressor' ),
+					'statusCompleted'   => __( 'انجام‌شده', 'websila-image-compressor' ),
+					'statusFailed'      => __( 'ناموفق', 'websila-image-compressor' ),
+					'remove'            => __( 'حذف', 'websila-image-compressor' ),
+					'savePriority'      => __( 'ذخیره', 'websila-image-compressor' ),
+					'page'              => __( 'صفحه', 'websila-image-compressor' ),
+					'active'            => __( 'فعال', 'websila-image-compressor' ),
+					'inactive'          => __( 'غیرفعال', 'websila-image-compressor' ),
+					'ready'             => __( 'آماده', 'websila-image-compressor' ),
+					'paused'            => __( 'متوقف', 'websila-image-compressor' ),
 				),
 			)
 		);
@@ -181,6 +208,20 @@ class WSIC_Admin {
 		}
 
 		include WSIC_PLUGIN_DIR . 'admin/views/settings-page.php';
+	}
+
+	/**
+	 * Render queue page.
+	 */
+	public function render_queue_page() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		$summary  = WSIC_Queue::instance()->get_summary();
+		$settings = WSIC_Settings::instance()->get_all();
+
+		include WSIC_PLUGIN_DIR . 'admin/views/queue-page.php';
 	}
 
 	/**

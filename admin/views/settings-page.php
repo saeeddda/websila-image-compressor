@@ -311,6 +311,95 @@ $alt_format = $settings['alt_format'] ?? 'webp';
 			</div>
 
 			<div class="wsic-card">
+				<h2><?php esc_html_e( 'صف پردازش و زمان‌بندی', 'websila-image-compressor' ); ?></h2>
+				<table class="form-table">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'فعال‌سازی صف', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="wsic[queue_enabled]" value="1" <?php checked( ! empty( $settings['queue_enabled'] ) ); ?>>
+								<?php esc_html_e( 'به‌جای پردازش فوری هنگام آپلود، تصاویر وارد صف شوند', 'websila-image-compressor' ); ?>
+							</label>
+							<p class="description"><?php esc_html_e( 'وقتی فعال باشد، آپلود سریع‌تر انجام می‌شود و فشرده‌سازی/تبدیل بعداً توسط صف یا زمان‌بندی اجرا می‌شود.', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'زمان‌بندی خودکار', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="wsic[queue_schedule_enabled]" value="1" <?php checked( ! empty( $settings['queue_schedule_enabled'] ) ); ?>>
+								<?php esc_html_e( 'اجرای خودکار صف با WP-Cron در زمان مشخص', 'websila-image-compressor' ); ?>
+							</label>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'ساعت اجرا', 'websila-image-compressor' ); ?></th>
+						<td>
+							<input type="time" name="wsic[queue_schedule_time]" value="<?php echo esc_attr( $settings['queue_schedule_time'] ?? '02:00' ); ?>">
+							<p class="description"><?php esc_html_e( 'بر اساس منطقه زمانی وردپرس. پیش‌فرض: 02:00', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'روزهای اجرا', 'websila-image-compressor' ); ?></th>
+						<td>
+							<?php
+							$selected_days = isset( $settings['queue_schedule_days'] ) && is_array( $settings['queue_schedule_days'] )
+								? array_map( 'intval', $settings['queue_schedule_days'] )
+								: array( 0, 1, 2, 3, 4, 5, 6 );
+							$day_options = array(
+								0 => __( 'یکشنبه', 'websila-image-compressor' ),
+								1 => __( 'دوشنبه', 'websila-image-compressor' ),
+								2 => __( 'سه‌شنبه', 'websila-image-compressor' ),
+								3 => __( 'چهارشنبه', 'websila-image-compressor' ),
+								4 => __( 'پنجشنبه', 'websila-image-compressor' ),
+								5 => __( 'جمعه', 'websila-image-compressor' ),
+								6 => __( 'شنبه', 'websila-image-compressor' ),
+							);
+							foreach ( $day_options as $day_num => $day_label ) :
+								?>
+								<label style="display:inline-block;margin:0 12px 8px 0;">
+									<input type="checkbox" name="wsic[queue_schedule_days][]" value="<?php echo esc_attr( $day_num ); ?>" <?php checked( in_array( (int) $day_num, $selected_days, true ) ); ?>>
+									<?php echo esc_html( $day_label ); ?>
+								</label>
+							<?php endforeach; ?>
+							<p class="description"><?php esc_html_e( 'اگر هیچ روزی انتخاب نشود، همه روزها در نظر گرفته می‌شوند.', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'تعداد در هر اجرای صف', 'websila-image-compressor' ); ?></th>
+						<td>
+							<input type="number" name="wsic[queue_batch_size]" value="<?php echo esc_attr( $settings['queue_batch_size'] ?? 5 ); ?>" min="1" max="50" class="small-text">
+							<p class="description"><?php esc_html_e( 'چند تصویر در هر tick کرون/پردازش دستی. پیش‌فرض: 5', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'حداکثر تلاش مجدد', 'websila-image-compressor' ); ?></th>
+						<td>
+							<input type="number" name="wsic[queue_max_retries]" value="<?php echo esc_attr( $settings['queue_max_retries'] ?? 3 ); ?>" min="1" max="10" class="small-text">
+							<p class="description"><?php esc_html_e( 'پس از این تعداد شکست، آیتم به‌عنوان ناموفق علامت می‌خورد. پیش‌فرض: 3', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'ادامه تا خالی شدن', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="wsic[queue_auto_continue]" value="1" <?php checked( ! empty( $settings['queue_auto_continue'] ) ); ?>>
+								<?php esc_html_e( 'پس از شروع زمان‌بندی‌شده، تا خالی شدن صف به‌صورت تکه‌تکه ادامه دهد', 'websila-image-compressor' ); ?>
+							</label>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'مدیریت صف', 'websila-image-compressor' ); ?></th>
+						<td>
+							<a href="<?php echo esc_url( admin_url( 'admin.php?page=wsic-queue' ) ); ?>" class="button">
+								<?php esc_html_e( 'صفحه صف پردازش', 'websila-image-compressor' ); ?>
+							</a>
+						</td>
+					</tr>
+				</table>
+			</div>
+
+			<div class="wsic-card">
 				<h2><?php esc_html_e( 'پردازش گروهی', 'websila-image-compressor' ); ?></h2>
 				<table class="form-table">
 					<tr>

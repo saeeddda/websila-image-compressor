@@ -140,6 +140,18 @@ class WSIC_Media_Library {
 		}
 
 		if ( ! $processed && empty( $formats ) ) {
+			$queue_status = get_post_meta( $post_id, '_wsic_queue_status', true );
+			if ( in_array( $queue_status, array( 'pending', 'processing' ), true ) ) {
+				$label = 'processing' === $queue_status
+					? __( 'در صف (پردازش)', 'websila-image-compressor' )
+					: __( 'در صف', 'websila-image-compressor' );
+				echo '<span class="wsic-media-badge wsic-queue-processing">' . esc_html( $label ) . '</span>';
+				return;
+			}
+			if ( 'failed' === $queue_status ) {
+				echo '<span class="wsic-media-badge wsic-queue-failed">' . esc_html__( 'صف: ناموفق', 'websila-image-compressor' ) . '</span>';
+				return;
+			}
 			echo '<span class="wsic-media-badge wsic-media-pending">' . esc_html__( 'پردازش‌نشده', 'websila-image-compressor' ) . '</span>';
 			return;
 		}
