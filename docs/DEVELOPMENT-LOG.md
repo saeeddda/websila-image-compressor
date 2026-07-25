@@ -145,12 +145,41 @@ $filetype = wp_check_filetype_and_ext( $file_path, $filename );
 
 ---
 
+## ۲۵ تیر ۱۴۰۵ — صف پردازش و زمان‌بندی
+
+### کارها
+
+1. **`WSIC_Queue`** — جدول اختصاصی صف، claim/process، تلاش مجدد، اولویت، pause/resume
+2. **زمان‌بندی WP-Cron** — ساعت مشخص + روزهای هفته + ادامه تکه‌تکه تا خالی شدن صف
+3. **حالت defer آپلود** — وقتی صف فعال است، آپلود فقط اعتبارسنجی می‌شود و به صف می‌رود
+4. **صفحه ادمین «صف پردازش»** — کنترل کامل دستی + لیست آیتم‌ها
+5. **تنظیمات صف** در صفحه تنظیمات
+6. به‌روزرسانی `README.md`، `FEATURES.md`، `FAQ.md` و این لاگ
+
+### تنظیمات جدید
+
+- `queue_enabled`
+- `queue_schedule_enabled`
+- `queue_schedule_time`
+- `queue_schedule_days`
+- `queue_batch_size`
+- `queue_max_retries`
+- `queue_auto_continue`
+
+### نکات فنی
+
+- هنگام پردازش از صف/batch، فلگ `with_immediate_processing` جلوی enqueue دوباره در `wp_generate_attachment_metadata` را می‌گیرد.
+- رویدادهای cron در deactivation پاک می‌شوند؛ جدول و داده در uninstall حذف می‌شوند.
+
+---
+
 ## کارهای پیشنهادی آینده
 
 - [x] سرو WebP/AVIF در frontend (فیلتر / `<picture>`)
 - [x] سیستم لاگ روزانه با سطح و retention
 - [x] یکپارچگی Media Library (ستون، متاباکس، bulk)
 - [x] مستند ویژگی‌ها و مقایسه (`FEATURES.md`)
+- [x] صف پردازش و زمان‌بندی (WP-Cron)
 - [ ] Regenerate thumbnails برای سایزهای جدید قالب
 - [ ] لاگ خطاهای پردازش در batch (نمایش جزئیات تصاویر ناموفق در UI)
 - [ ] فایل POT برای ترجمه

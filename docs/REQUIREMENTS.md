@@ -290,9 +290,9 @@ photo.avif
 - تبدیل PNG بدون Transparency به JPEG/WebP
 - واترمارک خودکار
 - تشخیص تصاویر تکراری
-- پردازش صفی (Queue)
-- پردازش با WP-Cron
-- پردازش در پس‌زمینه (Background Processing)
+- ~~پردازش صفی (Queue)~~ — پیاده‌سازی شد (`WSIC_Queue`)
+- ~~پردازش با WP-Cron~~ — پیاده‌سازی شد (زمان‌بندی ساعت/روز)
+- پردازش در پس‌زمینه واقعی خارج از PHP request (Action Scheduler / worker جدا)
 - اتصال به Object Storage (S3، MinIO و ...)
 - اتصال به CDN
 - تنظیمات اختصاصی بر اساس نقش کاربر
