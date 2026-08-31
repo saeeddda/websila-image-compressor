@@ -437,9 +437,17 @@ class WSIC_Queue {
 
 		$table         = $this->table_name();
 		$attachment_id = (int) $row['attachment_id'];
-		$attempts      = (int) $row['attempts'] + 1;
-		$max_retries   = max( 1, (int) $this->settings->get( 'queue_max_retries', 3 ) );
-		$now           = current_time( 'mysql' );
+		$row_id        = (int) $row['id'];
+
+		$bg = WSIC_Background_Processor::instance();
+		if ( $bg->is_enabled() ) {
+			$bg->schedule( $attachment_id, 'queue', $row_id );
+			return true;
+		}
+
+		$attempts    = (int) $row['attempts'] + 1;
+		$max_retries = max( 1, (int) $this->settings->get( 'queue_max_retries', 3 ) );
+		$now         = current_time( 'mysql' );
 
 		$wpdb->update(
 			$table,
@@ -447,7 +455,7 @@ class WSIC_Queue {
 				'attempts'   => $attempts,
 				'updated_at' => $now,
 			),
-			array( 'id' => (int) $row['id'] ),
+			array( 'id' => $row_id ),
 			array( '%d', '%s' ),
 			array( '%d' )
 		);
@@ -466,12 +474,17 @@ class WSIC_Queue {
 					'updated_at'    => $now,
 					'processed_at'  => 'failed' === $status ? $now : null,
 				),
-				array( 'id' => (int) $row['id'] ),
+				array( 'id' => $row_id ),
 				array( '%s', '%s', '%s', '%s' ),
 				array( '%d' )
 			);
 
 			update_post_meta( $attachment_id, '_wsic_queue_status', $status );
+			update_post_meta( $attachment_id, '_wsic_last_error', array(
+				'message' => $message,
+				'context' => 'queue',
+				'time'    => time(),
+			) );
 
 			$this->logger->warning(
 				'Queue item failed',
@@ -495,13 +508,91 @@ class WSIC_Queue {
 				'updated_at'    => $now,
 				'processed_at'  => $now,
 			),
-			array( 'id' => (int) $row['id'] ),
+			array( 'id' => $row_id ),
 			array( '%s', '%s', '%s', '%s' ),
 			array( '%d' )
 		);
 
 		update_post_meta( $attachment_id, '_wsic_queue_status', 'completed' );
 		return true;
+	}
+
+	/**
+	 * Complete a queue row after background processing.
+	 *
+	 * @param int $queue_row_id Queue row ID.
+	 * @param int $attachment_id Attachment ID.
+	 */
+	public function complete_background_row( $queue_row_id, $attachment_id ) {
+		global $wpdb;
+
+		$table         = $this->table_name();
+		$queue_row_id  = absint( $queue_row_id );
+		$attachment_id = absint( $attachment_id );
+		$now           = current_time( 'mysql' );
+
+		$row = $wpdb->get_row(
+			$wpdb->prepare( "SELECT * FROM {$table} WHERE id = %d", $queue_row_id ),
+			ARRAY_A
+		);
+
+		if ( ! $row ) {
+			WSIC_Batch_Optimizer::instance()->process_attachment( $attachment_id );
+			return;
+		}
+
+		$attempts    = (int) $row['attempts'] + 1;
+		$max_retries = max( 1, (int) $this->settings->get( 'queue_max_retries', 3 ) );
+
+		$wpdb->update(
+			$table,
+			array(
+				'attempts'   => $attempts,
+				'updated_at' => $now,
+			),
+			array( 'id' => $queue_row_id ),
+			array( '%d', '%s' ),
+			array( '%d' )
+		);
+
+		$result = WSIC_Batch_Optimizer::instance()->process_attachment( $attachment_id );
+
+		if ( is_wp_error( $result ) ) {
+			$message = $result->get_error_message();
+			$status  = $attempts >= $max_retries ? 'failed' : 'pending';
+
+			$wpdb->update(
+				$table,
+				array(
+					'status'        => $status,
+					'error_message' => $message,
+					'updated_at'    => $now,
+					'processed_at'  => 'failed' === $status ? $now : null,
+				),
+				array( 'id' => $queue_row_id ),
+				array( '%s', '%s', '%s', '%s' ),
+				array( '%d' )
+			);
+
+			update_post_meta( $attachment_id, '_wsic_queue_status', $status );
+			WSIC_Background_Processor::instance()->record_failure( $attachment_id, $message, 'queue' );
+			return;
+		}
+
+		$wpdb->update(
+			$table,
+			array(
+				'status'        => 'completed',
+				'error_message' => null,
+				'updated_at'    => $now,
+				'processed_at'  => $now,
+			),
+			array( 'id' => $queue_row_id ),
+			array( '%s', '%s', '%s', '%s' ),
+			array( '%d' )
+		);
+
+		update_post_meta( $attachment_id, '_wsic_queue_status', 'completed' );
 	}
 
 	/**

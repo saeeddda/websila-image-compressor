@@ -36,6 +36,6 @@ This is the **mother file** for AI assistants working on **Websila Image Compres
 
 ## Last sync
 
-- **When:** 2026-08-31 16:37
+- **When:** 2026-08-31 17:30
 - **Author:** Saeed Noori
-- **Summary:** Simplified dashboard (removed queue/config/server/logs cards) with dedicated dashboard layout and styles.
+- **Summary:** Implemented first 7 Planned TODO items: thumbnail regen, failure details UI, i18n files, background processing, PNG→JPEG, watermark, duplicate detection.

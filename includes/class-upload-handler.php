@@ -394,6 +394,57 @@ class WSIC_Upload_Handler {
 	}
 
 	/**
+	 * Process thumbnails for an existing attachment (used after size regeneration).
+	 *
+	 * @param int    $attachment_id Attachment ID.
+	 * @param string $main_file     Main file path.
+	 * @return bool|WP_Error
+	 */
+	public function process_attachment_thumbnails( $attachment_id, $main_file ) {
+		$metadata = wp_get_attachment_metadata( $attachment_id );
+		if ( ! is_array( $metadata ) || empty( $metadata['sizes'] ) ) {
+			return true;
+		}
+
+		$upload_dir = wp_upload_dir();
+		$base_dir   = $upload_dir['basedir'];
+		$main_dir   = dirname( $metadata['file'] );
+
+		foreach ( $metadata['sizes'] as $size_name => $size_data ) {
+			$thumb_path = $base_dir . '/' . $main_dir . '/' . $size_data['file'];
+
+			if ( ! file_exists( $thumb_path ) ) {
+				continue;
+			}
+
+			$original_thumb_size = filesize( $thumb_path );
+			$result              = $this->processor->process_thumbnail( $thumb_path );
+
+			if ( is_wp_error( $result ) ) {
+				continue;
+			}
+
+			if ( ! empty( $result['has_errors'] ) ) {
+				foreach ( $result['errors'] as $ignored ) {
+					$this->statistics->record_failure();
+				}
+			}
+
+			$this->statistics->record_success( $original_thumb_size, $result['final_size'] );
+
+			if ( ! empty( $result['paths']['webp'] ) ) {
+				$metadata['sizes'][ $size_name ]['wsic_webp'] = basename( $result['paths']['webp'] );
+			}
+			if ( ! empty( $result['paths']['avif'] ) ) {
+				$metadata['sizes'][ $size_name ]['wsic_avif'] = basename( $result['paths']['avif'] );
+			}
+		}
+
+		wp_update_attachment_metadata( $attachment_id, $metadata );
+		return true;
+	}
+
+	/**
 	 * Add alt format info to attachment metadata on read.
 	 *
 	 * @param array $metadata      Attachment metadata.

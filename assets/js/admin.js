@@ -487,7 +487,7 @@
 					$tbody.empty();
 
 					if (!items.length) {
-						$tbody.append('<tr><td colspan="6">' + wsicAdmin.i18n.noItems + '</td></tr>');
+						$tbody.append('<tr><td colspan="7">' + wsicAdmin.i18n.noItems + '</td></tr>');
 						$('#wsic-queue-pagination').empty();
 						return;
 					}
@@ -496,9 +496,9 @@
 						var title = item.edit_link
 							? '<a href="' + item.edit_link + '">' + $('<div>').text(item.title).html() + '</a>'
 							: $('<div>').text(item.title).html();
-						var error = item.error_message
-							? '<div class="wsic-queue-error">' + $('<div>').text(item.error_message).html() + '</div>'
-							: '';
+						var errorCell = item.error_message
+							? '<span class="wsic-queue-error" title="' + $('<div>').text(item.error_message).html() + '">' + $('<div>').text(item.error_message).html() + '</span>'
+							: '—';
 						var badgeClass = 'wsic-media-pending';
 						if (item.status === 'completed') {
 							badgeClass = 'wsic-media-done';
@@ -509,11 +509,12 @@
 						}
 
 						var row = '<tr>' +
-							'<td>' + title + error + '</td>' +
+							'<td>' + title + '</td>' +
 							'<td><span class="wsic-media-badge ' + badgeClass + '">' + self.statusLabel(item.status) + '</span></td>' +
 							'<td><input type="number" class="small-text wsic-queue-priority-input" min="0" max="100" value="' + item.priority + '"> ' +
 							'<button type="button" class="button button-small wsic-queue-save-priority" data-id="' + item.id + '">' + wsicAdmin.i18n.savePriority + '</button></td>' +
 							'<td>' + item.attempts + '</td>' +
+							'<td>' + errorCell + '</td>' +
 							'<td>' + $('<div>').text(item.created_at || '').html() + '</td>' +
 							'<td><button type="button" class="button button-small wsic-queue-remove" data-id="' + item.id + '">' + wsicAdmin.i18n.remove + '</button></td>' +
 							'</tr>';
@@ -551,5 +552,174 @@
 		FormatCleaner.init();
 		SingleCompress.init();
 		QueueManager.init();
+		DashboardExtras.init();
+		WatermarkPicker.init();
 	});
+
+	var DashboardExtras = {
+		init: function () {
+			var self = this;
+
+			$('#wsic-clear-batch-failures').on('click', function () {
+				$.post(wsicAdmin.ajaxUrl, {
+					action: 'wsic_clear_batch_failures',
+					nonce: batchNonce()
+				}).done(function (response) {
+					if (response.success) {
+						$('.wsic-dash-panel--failures').remove();
+					}
+				});
+			});
+
+			$('#wsic-regen-thumbnails').on('click', function () {
+				self.runRegen(0);
+			});
+
+			$('#wsic-scan-duplicates').on('click', function () {
+				self.runDupScan(0);
+			});
+		},
+
+		runRegen: function (offset) {
+			var self = this;
+			$('#wsic-regen-progress-wrap').show();
+			$('#wsic-regen-thumbnails').prop('disabled', true);
+
+			$.post(wsicAdmin.ajaxUrl, {
+				action: 'wsic_regen_thumbnails',
+				nonce: adminNonce(),
+				offset: offset
+			}).done(function (response) {
+				if (!response.success) {
+					$('#wsic-regen-message').removeClass('success').addClass('error').text(wsicAdmin.i18n.error).show();
+					$('#wsic-regen-thumbnails').prop('disabled', false);
+					return;
+				}
+
+				var data = response.data;
+				$('#wsic-regen-progress-fill').css('width', data.progress + '%');
+				$('#wsic-regen-progress-text').text(data.progress + '%');
+
+				if (!data.completed) {
+					self.runRegen(data.offset);
+				} else {
+					$('#wsic-regen-message').removeClass('error').addClass('success').text(wsicAdmin.i18n.regenCompleted).show();
+					$('#wsic-regen-thumbnails').prop('disabled', false);
+				}
+			});
+		},
+
+		runDupScan: function (offset) {
+			var self = this;
+			$('#wsic-dup-progress-wrap').show();
+			$('#wsic-scan-duplicates').prop('disabled', true);
+
+			$.post(wsicAdmin.ajaxUrl, {
+				action: 'wsic_duplicate_scan',
+				nonce: adminNonce(),
+				offset: offset
+			}).done(function (response) {
+				if (!response.success) {
+					$('#wsic-scan-duplicates').prop('disabled', false);
+					return;
+				}
+
+				var data = response.data;
+				$('#wsic-dup-progress-fill').css('width', data.progress + '%');
+				$('#wsic-dup-progress-text').text(data.progress + '%');
+
+				if (!data.completed) {
+					self.runDupScan(data.offset);
+				} else {
+					$('#wsic-scan-duplicates').prop('disabled', false);
+					self.loadDuplicates();
+				}
+			});
+		},
+
+		loadDuplicates: function () {
+			$.post(wsicAdmin.ajaxUrl, {
+				action: 'wsic_duplicate_list',
+				nonce: adminNonce()
+			}).done(function (response) {
+				if (!response.success) {
+					return;
+				}
+
+				var groups = response.data.groups || [];
+				var $list = $('#wsic-duplicates-list').empty();
+
+				if (!groups.length) {
+					$list.html('<p>' + wsicAdmin.i18n.noItems + '</p>');
+					return;
+				}
+
+				var html = '<table class="wp-list-table widefat fixed striped"><thead><tr><th>تصویر</th><th>تکراری‌ها</th></tr></thead><tbody>';
+				groups.forEach(function (group) {
+					var matches = (group.matches || []).map(function (m) {
+						return m.edit_link
+							? '<a href="' + m.edit_link + '">' + $('<div>').text(m.title).html() + '</a>'
+							: $('<div>').text(m.title).html();
+					}).join(', ');
+
+					var title = group.edit_link
+						? '<a href="' + group.edit_link + '">' + $('<div>').text(group.title).html() + '</a>'
+						: $('<div>').text(group.title).html();
+
+					html += '<tr><td>' + title + '</td><td>' + matches + '</td></tr>';
+				});
+				html += '</tbody></table>';
+				$list.html(html);
+			});
+		}
+	};
+
+	var WatermarkPicker = {
+		frame: null,
+
+		init: function () {
+			if (!$('#wsic-select-watermark').length || typeof wp === 'undefined' || !wp.media) {
+				return;
+			}
+
+			var self = this;
+
+			$('#wsic-select-watermark').on('click', function (e) {
+				e.preventDefault();
+				self.open();
+			});
+
+			$('#wsic-remove-watermark').on('click', function (e) {
+				e.preventDefault();
+				$('#wsic-watermark-id').val('0');
+				$('#wsic-watermark-preview').empty();
+				$(this).prop('disabled', true);
+			});
+		},
+
+		open: function () {
+			var self = this;
+
+			if (this.frame) {
+				this.frame.open();
+				return;
+			}
+
+			this.frame = wp.media({
+				title: wsicAdmin.i18n.selectWatermark,
+				button: { text: wsicAdmin.i18n.selectWatermark },
+				multiple: false,
+				library: { type: 'image' }
+			});
+
+			this.frame.on('select', function () {
+				var attachment = self.frame.state().get('selection').first().toJSON();
+				$('#wsic-watermark-id').val(attachment.id);
+				$('#wsic-watermark-preview').html('<img src="' + attachment.url + '" alt="" style="max-width:120px;height:auto;">');
+				$('#wsic-remove-watermark').prop('disabled', false);
+			});
+
+			this.frame.open();
+		}
+	};
 })(jQuery);

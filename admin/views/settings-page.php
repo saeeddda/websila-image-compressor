@@ -464,6 +464,154 @@ $max_file_size_mb = max( 1, (int) round( (int) ( $settings['max_file_size'] ?? 1
 					</tr>
 				</table>
 			</div>
+
+			<div class="wsic-card">
+				<h2><?php esc_html_e( 'بازسازی Thumbnail', 'websila-image-compressor' ); ?></h2>
+				<table class="form-table">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'افزودن خودکار به صف', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="wsic[thumbnail_regen_auto]" value="1" <?php checked( ! empty( $settings['thumbnail_regen_auto'] ) ); ?>>
+								<?php esc_html_e( 'وقتی قالب اندازه‌های جدید ثبت کند، تصاویر پردازش‌شده را خودکار به صف اضافه کن', 'websila-image-compressor' ); ?>
+							</label>
+							<p class="description"><?php esc_html_e( 'در غیر این صورت، اعلان در داشبورد نمایش داده می‌شود و می‌توانید دستی بازسازی کنید.', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+				</table>
+			</div>
+
+			<div class="wsic-card">
+				<h2><?php esc_html_e( 'پردازش پس‌زمینه', 'websila-image-compressor' ); ?></h2>
+				<table class="form-table">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'فعال‌سازی', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="wsic[background_processing_enabled]" value="1" <?php checked( ! empty( $settings['background_processing_enabled'] ) ); ?>>
+								<?php esc_html_e( 'پردازش خارج از درخواست PHP (Action Scheduler یا WP-Cron)', 'websila-image-compressor' ); ?>
+							</label>
+							<p class="description">
+								<?php
+								$bg = WSIC_Background_Processor::instance();
+								printf(
+									/* translators: %s: driver name */
+									esc_html__( 'موتور فعلی: %s', 'websila-image-compressor' ),
+									esc_html( $bg->get_driver_label() )
+								);
+								?>
+							</p>
+							<?php if ( ! $bg->has_action_scheduler() ) : ?>
+								<p class="description wsic-warning"><?php esc_html_e( 'Action Scheduler یافت نشد (معمولاً با WooCommerce نصب می‌شود). از WP-Cron به‌عنوان fallback استفاده می‌شود.', 'websila-image-compressor' ); ?></p>
+							<?php endif; ?>
+						</td>
+					</tr>
+				</table>
+			</div>
+
+			<div class="wsic-card">
+				<h2><?php esc_html_e( 'تبدیل PNG به JPEG', 'websila-image-compressor' ); ?></h2>
+				<table class="form-table">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'فعال‌سازی', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="wsic[png_to_jpeg_enabled]" value="1" <?php checked( ! empty( $settings['png_to_jpeg_enabled'] ) ); ?>>
+								<?php esc_html_e( 'تبدیل PNG بدون شفافیت به JPEG', 'websila-image-compressor' ); ?>
+							</label>
+							<p class="description"><?php esc_html_e( 'PNGهایی که کانال آلفا (شفافیت) ندارند به JPEG تبدیل می‌شوند تا حجم کمتر شود.', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+				</table>
+			</div>
+
+			<div class="wsic-card">
+				<h2><?php esc_html_e( 'واترمارک', 'websila-image-compressor' ); ?></h2>
+				<table class="form-table">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'فعال‌سازی', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="wsic[watermark_enabled]" value="1" <?php checked( ! empty( $settings['watermark_enabled'] ) ); ?>>
+								<?php esc_html_e( 'افزودن واترمارک به تصاویر پردازش‌شده', 'websila-image-compressor' ); ?>
+							</label>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'تصویر واترمارک', 'websila-image-compressor' ); ?></th>
+						<td>
+							<?php
+							$wm_id  = (int) ( $settings['watermark_image_id'] ?? 0 );
+							$wm_url = $wm_id ? wp_get_attachment_image_url( $wm_id, 'thumbnail' ) : '';
+							?>
+							<input type="hidden" name="wsic[watermark_image_id]" id="wsic-watermark-id" value="<?php echo esc_attr( $wm_id ); ?>">
+							<div id="wsic-watermark-preview">
+								<?php if ( $wm_url ) : ?>
+									<img src="<?php echo esc_url( $wm_url ); ?>" alt="" style="max-width:120px;height:auto;">
+								<?php endif; ?>
+							</div>
+							<button type="button" class="button" id="wsic-select-watermark"><?php esc_html_e( 'انتخاب تصویر', 'websila-image-compressor' ); ?></button>
+							<button type="button" class="button" id="wsic-remove-watermark" <?php disabled( ! $wm_id ); ?>><?php esc_html_e( 'حذف', 'websila-image-compressor' ); ?></button>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'موقعیت', 'websila-image-compressor' ); ?></th>
+						<td>
+							<?php $wm_pos = $settings['watermark_position'] ?? 'bottom-right'; ?>
+							<select name="wsic[watermark_position]">
+								<option value="top-left" <?php selected( $wm_pos, 'top-left' ); ?>><?php esc_html_e( 'بالا چپ', 'websila-image-compressor' ); ?></option>
+								<option value="top-center" <?php selected( $wm_pos, 'top-center' ); ?>><?php esc_html_e( 'بالا وسط', 'websila-image-compressor' ); ?></option>
+								<option value="top-right" <?php selected( $wm_pos, 'top-right' ); ?>><?php esc_html_e( 'بالا راست', 'websila-image-compressor' ); ?></option>
+								<option value="center-left" <?php selected( $wm_pos, 'center-left' ); ?>><?php esc_html_e( 'وسط چپ', 'websila-image-compressor' ); ?></option>
+								<option value="center" <?php selected( $wm_pos, 'center' ); ?>><?php esc_html_e( 'وسط', 'websila-image-compressor' ); ?></option>
+								<option value="center-right" <?php selected( $wm_pos, 'center-right' ); ?>><?php esc_html_e( 'وسط راست', 'websila-image-compressor' ); ?></option>
+								<option value="bottom-left" <?php selected( $wm_pos, 'bottom-left' ); ?>><?php esc_html_e( 'پایین چپ', 'websila-image-compressor' ); ?></option>
+								<option value="bottom-center" <?php selected( $wm_pos, 'bottom-center' ); ?>><?php esc_html_e( 'پایین وسط', 'websila-image-compressor' ); ?></option>
+								<option value="bottom-right" <?php selected( $wm_pos, 'bottom-right' ); ?>><?php esc_html_e( 'پایین راست', 'websila-image-compressor' ); ?></option>
+							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'شفافیت', 'websila-image-compressor' ); ?></th>
+						<td>
+							<input type="number" name="wsic[watermark_opacity]" value="<?php echo esc_attr( $settings['watermark_opacity'] ?? 80 ); ?>" min="1" max="100" class="small-text"> %
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'اندازه نسبت به تصویر', 'websila-image-compressor' ); ?></th>
+						<td>
+							<input type="number" name="wsic[watermark_scale]" value="<?php echo esc_attr( $settings['watermark_scale'] ?? 20 ); ?>" min="5" max="100" class="small-text"> %
+							<p class="description"><?php esc_html_e( 'عرض واترمارک به‌صورت درصدی از عرض تصویر اصلی.', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+				</table>
+			</div>
+
+			<div class="wsic-card">
+				<h2><?php esc_html_e( 'تشخیص تصاویر تکراری', 'websila-image-compressor' ); ?></h2>
+				<table class="form-table">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'فعال‌سازی', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="wsic[duplicate_detection_enabled]" value="1" <?php checked( ! empty( $settings['duplicate_detection_enabled'] ) ); ?>>
+								<?php esc_html_e( 'شناسایی تصاویر با محتوای یکسان (هش SHA-256)', 'websila-image-compressor' ); ?>
+							</label>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'رفتار هنگام آپلود تکراری', 'websila-image-compressor' ); ?></th>
+						<td>
+							<?php $dup_action = $settings['duplicate_action'] ?? 'warn'; ?>
+							<select name="wsic[duplicate_action]">
+								<option value="warn" <?php selected( $dup_action, 'warn' ); ?>><?php esc_html_e( 'اجازه آپلود + ثبت در داشبورد', 'websila-image-compressor' ); ?></option>
+								<option value="block" <?php selected( $dup_action, 'block' ); ?>><?php esc_html_e( 'مسدود کردن آپلود', 'websila-image-compressor' ); ?></option>
+								<option value="log" <?php selected( $dup_action, 'log' ); ?>><?php esc_html_e( 'فقط ثبت در لاگ', 'websila-image-compressor' ); ?></option>
+							</select>
+						</td>
+					</tr>
+				</table>
+			</div>
 		</div>
 
 		<p class="submit">

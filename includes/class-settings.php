@@ -80,6 +80,16 @@ class WSIC_Settings {
 			'queue_max_items_per_run' => 500,
 			'queue_max_retries'      => 3,
 			'queue_auto_continue'    => true,
+			'thumbnail_regen_auto'   => false,
+			'background_processing_enabled' => false,
+			'png_to_jpeg_enabled'    => false,
+			'watermark_enabled'      => false,
+			'watermark_image_id'     => 0,
+			'watermark_position'     => 'bottom-right',
+			'watermark_opacity'      => 80,
+			'watermark_scale'        => 20,
+			'duplicate_detection_enabled' => false,
+			'duplicate_action'       => 'warn',
 		);
 	}
 
@@ -296,6 +306,24 @@ class WSIC_Settings {
 		$output['queue_max_items_per_run'] = min( 5000, max( 0, absint( $input['queue_max_items_per_run'] ?? 500 ) ) );
 		$output['queue_max_retries']       = min( 10, max( 1, absint( $input['queue_max_retries'] ?? 3 ) ) );
 		$output['queue_auto_continue']     = ! empty( $input['queue_auto_continue'] );
+
+		$output['thumbnail_regen_auto'] = ! empty( $input['thumbnail_regen_auto'] );
+		$output['background_processing_enabled'] = ! empty( $input['background_processing_enabled'] );
+		$output['png_to_jpeg_enabled']  = ! empty( $input['png_to_jpeg_enabled'] );
+
+		$output['watermark_enabled']  = ! empty( $input['watermark_enabled'] );
+		$output['watermark_image_id'] = absint( $input['watermark_image_id'] ?? 0 );
+
+		$positions = array( 'top-left', 'top-center', 'top-right', 'center-left', 'center', 'center-right', 'bottom-left', 'bottom-center', 'bottom-right' );
+		$position  = sanitize_key( $input['watermark_position'] ?? 'bottom-right' );
+		$output['watermark_position'] = in_array( $position, $positions, true ) ? $position : 'bottom-right';
+
+		$output['watermark_opacity'] = min( 100, max( 1, absint( $input['watermark_opacity'] ?? 80 ) ) );
+		$output['watermark_scale']   = min( 100, max( 5, absint( $input['watermark_scale'] ?? 20 ) ) );
+
+		$output['duplicate_detection_enabled'] = ! empty( $input['duplicate_detection_enabled'] );
+		$dup_action = sanitize_key( $input['duplicate_action'] ?? 'warn' );
+		$output['duplicate_action'] = in_array( $dup_action, array( 'warn', 'block', 'log' ), true ) ? $dup_action : 'warn';
 
 		return $output;
 	}

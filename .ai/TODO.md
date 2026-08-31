@@ -21,16 +21,16 @@ description: >-
 - [x] Project AI knowledge base (`.ai/` + root `AGENTS.md`)
 - [x] Optional uncompressed backup of main image before compression (prefix/suffix marker)
 - [x] Queue session limits (max runtime, max items per run, multiple schedule times)
+- [x] Regenerate thumbnails when theme registers new image sizes
+- [x] Show failed batch/queue item details in admin UI (per-attachment errors)
+- [x] Generate POT/PO translation files under `languages/`
+- [x] True background processing outside the PHP request (e.g. Action Scheduler)
+- [x] Optional PNG-without-transparency → JPEG conversion
+- [x] Watermark support
+- [x] Duplicate image detection
 
 ## Planned
 
-- [ ] Regenerate thumbnails when theme registers new image sizes
-- [ ] Show failed batch/queue item details in admin UI (per-attachment errors)
-- [ ] Generate POT/PO translation files under `languages/`
-- [ ] True background processing outside the PHP request (e.g. Action Scheduler)
-- [ ] Optional PNG-without-transparency → JPEG conversion
-- [ ] Watermark support
-- [ ] Duplicate image detection
 - [ ] Object storage / CDN integrations
 - [ ] Per-role settings
 - [ ] Public API for other plugins

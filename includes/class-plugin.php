@@ -54,6 +54,9 @@ class WSIC_Plugin {
 		require_once WSIC_PLUGIN_DIR . 'includes/class-media-library.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-frontend-delivery.php';
 		require_once WSIC_PLUGIN_DIR . 'includes/class-format-cleaner.php';
+		require_once WSIC_PLUGIN_DIR . 'includes/class-thumbnail-regenerator.php';
+		require_once WSIC_PLUGIN_DIR . 'includes/class-background-processor.php';
+		require_once WSIC_PLUGIN_DIR . 'includes/class-duplicate-detector.php';
 
 		if ( is_admin() ) {
 			require_once WSIC_PLUGIN_DIR . 'admin/class-admin.php';
@@ -79,6 +82,9 @@ class WSIC_Plugin {
 		WSIC_Media_Library::instance();
 		WSIC_Frontend_Delivery::instance();
 		WSIC_Format_Cleaner::instance();
+		WSIC_Thumbnail_Regenerator::instance();
+		WSIC_Background_Processor::instance();
+		WSIC_Duplicate_Detector::instance();
 
 		if ( is_admin() ) {
 			WSIC_Admin::instance();

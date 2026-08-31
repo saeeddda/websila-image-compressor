@@ -137,6 +137,10 @@ class WSIC_Admin {
 			true
 		);
 
+		if ( false !== strpos( $hook, 'wsic-settings' ) ) {
+			wp_enqueue_media();
+		}
+
 		wp_localize_script(
 			'wsic-admin',
 			'wsicAdmin',
@@ -174,6 +178,16 @@ class WSIC_Admin {
 					'inactive'          => __( 'غیرفعال', 'websila-image-compressor' ),
 					'ready'             => __( 'آماده', 'websila-image-compressor' ),
 					'paused'            => __( 'متوقف', 'websila-image-compressor' ),
+					'errorDetails'      => __( 'جزئیات خطا', 'websila-image-compressor' ),
+					'clearFailures'     => __( 'پاک کردن خطاها', 'websila-image-compressor' ),
+					'noFailures'        => __( 'خطایی ثبت نشده است.', 'websila-image-compressor' ),
+					'regenThumbnails'   => __( 'بازسازی thumbnailها', 'websila-image-compressor' ),
+					'regenStarting'     => __( 'در حال بازسازی thumbnailها...', 'websila-image-compressor' ),
+					'regenCompleted'    => __( 'بازسازی thumbnailها کامل شد.', 'websila-image-compressor' ),
+					'scanDuplicates'    => __( 'اسکن تصاویر تکراری', 'websila-image-compressor' ),
+					'scanning'          => __( 'در حال اسکن...', 'websila-image-compressor' ),
+					'selectWatermark'   => __( 'انتخاب تصویر واترمارک', 'websila-image-compressor' ),
+					'removeWatermark'   => __( 'حذف', 'websila-image-compressor' ),
 				),
 			)
 		);
@@ -198,6 +212,10 @@ class WSIC_Admin {
 		$webp_count             = $cleaner->count_attachments_with_format( 'webp' );
 		$avif_count             = $cleaner->count_attachments_with_format( 'avif' );
 		$queue_summary          = WSIC_Queue::instance()->get_summary();
+		$batch_failures         = $batch->get_failures();
+		$thumbnail_pending      = WSIC_Thumbnail_Regenerator::instance()->get_pending();
+		$duplicate_count        = WSIC_Duplicate_Detector::instance()->count_duplicates();
+		$background_label       = WSIC_Background_Processor::instance()->get_driver_label();
 
 		include WSIC_PLUGIN_DIR . 'admin/views/dashboard-page.php';
 	}

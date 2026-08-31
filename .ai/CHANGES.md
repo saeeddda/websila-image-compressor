@@ -99,6 +99,13 @@ Format for every entry:
 - **Summary:** Added settings to keep an uncompressed copy of the main upload before the compression pipeline runs. Backup filename uses a configurable prefix or suffix marker (default `-original`); existing backups are not overwritten on re-process.
 - **Files:** `includes/class-settings.php`, `includes/class-image-processor.php`, `includes/class-upload-handler.php`, `includes/class-batch-optimizer.php`, `admin/views/settings-page.php`
 
+## 2026-08-31 17:30 — Seven planned features (thumbnails, failures UI, i18n, background, PNG→JPEG, watermark, duplicates)
+
+- **Author:** Saeed Noori
+- **Type:** feature
+- **Summary:** Implemented the first seven Planned TODO items: thumbnail regeneration on new image sizes, per-attachment batch/queue failure details in admin, POT/PO under `languages/`, Action Scheduler / WP-Cron background processing, optional opaque PNG→JPEG conversion, watermark overlay settings, and SHA-256 duplicate image detection.
+- **Files:** `includes/class-thumbnail-regenerator.php`, `includes/class-background-processor.php`, `includes/class-duplicate-detector.php`, `includes/class-image-processor.php`, `includes/class-settings.php`, `includes/class-batch-optimizer.php`, `includes/class-queue.php`, `includes/class-plugin.php`, `includes/class-upload-handler.php`, `admin/class-admin.php`, `admin/views/dashboard-page.php`, `admin/views/settings-page.php`, `admin/views/queue-page.php`, `assets/js/admin.js`, `assets/css/admin.css`, `languages/*`
+
 ## Historical note
 
 Earlier narrative development notes lived in `docs/DEVELOPMENT-LOG.md` (Persian). That content is summarized above; keep **this file** as the canonical changelog going forward.

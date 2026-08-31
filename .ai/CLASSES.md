@@ -82,6 +82,20 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 - Delete all generated WebP or AVIF files (AJAX); leave originals.
 - `count_attachments_with_format()` for dashboard cards.
 
+### `WSIC_Thumbnail_Regenerator`
+
+- Detects registered image size changes via hash; dashboard notice + AJAX batch regen.
+- Optional auto-enqueue when `thumbnail_regen_auto` is enabled.
+
+### `WSIC_Background_Processor`
+
+- Schedules queue items via Action Scheduler (or WP-Cron fallback) when `background_processing_enabled`.
+- `complete_background_row()` callback for queue completion.
+
+### `WSIC_Duplicate_Detector`
+
+- SHA-256 file hash indexing; upload block/warn/log; dashboard duplicate scan/list.
+
 ### `WSIC_Media_Library`
 
 - List column (processed / queue / format), metabox single compress, bulk action.

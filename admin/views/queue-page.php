@@ -198,12 +198,13 @@ foreach ( (array) $schedule_days as $d ) {
 					<th><?php esc_html_e( 'وضعیت', 'websila-image-compressor' ); ?></th>
 					<th><?php esc_html_e( 'اولویت', 'websila-image-compressor' ); ?></th>
 					<th><?php esc_html_e( 'تلاش', 'websila-image-compressor' ); ?></th>
+					<th><?php esc_html_e( 'خطا', 'websila-image-compressor' ); ?></th>
 					<th><?php esc_html_e( 'ایجاد', 'websila-image-compressor' ); ?></th>
 					<th><?php esc_html_e( 'عملیات', 'websila-image-compressor' ); ?></th>
 				</tr>
 			</thead>
 			<tbody id="wsic-queue-tbody">
-				<tr><td colspan="6"><?php esc_html_e( 'در حال بارگذاری...', 'websila-image-compressor' ); ?></td></tr>
+				<tr><td colspan="7"><?php esc_html_e( 'در حال بارگذاری...', 'websila-image-compressor' ); ?></td></tr>
 			</tbody>
 		</table>
 

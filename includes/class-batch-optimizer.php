@@ -74,6 +74,7 @@ class WSIC_Batch_Optimizer {
 			'failed'     => 0,
 			'offset'     => 0,
 			'started_at' => 0,
+			'failures'   => array(),
 		);
 	}
 
@@ -90,6 +91,8 @@ class WSIC_Batch_Optimizer {
 		add_action( 'wp_ajax_wsic_process_batch', array( $this, 'ajax_process_batch' ) );
 		add_action( 'wp_ajax_wsic_stop_batch', array( $this, 'ajax_stop_batch' ) );
 		add_action( 'wp_ajax_wsic_batch_status', array( $this, 'ajax_batch_status' ) );
+		add_action( 'wp_ajax_wsic_batch_failures', array( $this, 'ajax_batch_failures' ) );
+		add_action( 'wp_ajax_wsic_clear_batch_failures', array( $this, 'ajax_clear_batch_failures' ) );
 	}
 
 	/**
@@ -112,6 +115,55 @@ class WSIC_Batch_Optimizer {
 	private function update_state( array $state ) {
 		$current = $this->get_state();
 		update_option( self::STATE_OPTION, wp_parse_args( $state, $current ) );
+	}
+
+	/**
+	 * Record a batch failure for admin display.
+	 *
+	 * @param int               $attachment_id Attachment ID.
+	 * @param string|WP_Error   $error         Error message or object.
+	 */
+	private function record_failure( $attachment_id, $error ) {
+		$message = is_wp_error( $error ) ? $error->get_error_message() : (string) $error;
+
+		update_post_meta( $attachment_id, '_wsic_last_error', array(
+			'message' => $message,
+			'context' => 'batch',
+			'time'    => time(),
+		) );
+
+		$state    = $this->get_state();
+		$failures = isset( $state['failures'] ) && is_array( $state['failures'] ) ? $state['failures'] : array();
+
+		array_unshift(
+			$failures,
+			array(
+				'attachment_id' => $attachment_id,
+				'title'         => get_the_title( $attachment_id ) ?: sprintf( '#%d', $attachment_id ),
+				'message'       => $message,
+				'time'          => time(),
+				'edit_link'     => get_edit_post_link( $attachment_id, 'raw' ),
+			)
+		);
+
+		$this->update_state( array( 'failures' => array_slice( $failures, 0, 100 ) ) );
+	}
+
+	/**
+	 * Get batch failures for admin UI.
+	 *
+	 * @return array
+	 */
+	public function get_failures() {
+		$state = $this->get_state();
+		return isset( $state['failures'] ) && is_array( $state['failures'] ) ? $state['failures'] : array();
+	}
+
+	/**
+	 * Clear batch failure log.
+	 */
+	public function clear_failures() {
+		$this->update_state( array( 'failures' => array() ) );
 	}
 
 	/**
@@ -214,14 +266,18 @@ class WSIC_Batch_Optimizer {
 				'step'          => 'batch',
 			) );
 			$this->statistics->record_failure();
-			return new WP_Error( 'wsic_batch_exception', $e->getMessage() );
+			$error = new WP_Error( 'wsic_batch_exception', $e->getMessage() );
+			$this->record_failure( $attachment_id, $error );
+			return $error;
 		} catch ( Throwable $e ) {
 			$this->logger->exception( $e, 'Batch attachment exception', array(
 				'attachment_id' => $attachment_id,
 				'step'          => 'batch',
 			) );
 			$this->statistics->record_failure();
-			return new WP_Error( 'wsic_batch_exception', $e->getMessage() );
+			$error = new WP_Error( 'wsic_batch_exception', $e->getMessage() );
+			$this->record_failure( $attachment_id, $error );
+			return $error;
 		}
 	}
 
@@ -253,6 +309,7 @@ class WSIC_Batch_Optimizer {
 				'step'          => 'batch',
 			) );
 			$this->statistics->record_failure();
+			$this->record_failure( $attachment_id, $error );
 			return $error;
 		}
 
@@ -272,6 +329,7 @@ class WSIC_Batch_Optimizer {
 				'file'          => $file_path,
 				'step'          => 'batch',
 			) );
+			$this->record_failure( $attachment_id, $result );
 			return $result;
 		}
 
@@ -322,6 +380,7 @@ class WSIC_Batch_Optimizer {
 			'failed'     => 0,
 			'offset'     => 0,
 			'started_at' => time(),
+			'failures'   => array(),
 		) );
 
 		wp_send_json_success( array(
@@ -435,6 +494,37 @@ class WSIC_Batch_Optimizer {
 		wp_send_json_success( array(
 			'state'    => $state,
 			'progress' => min( 100, $progress ),
+			'failures' => $this->get_failures(),
 		) );
+	}
+
+	/**
+	 * AJAX: Get batch failure details.
+	 */
+	public function ajax_batch_failures() {
+		check_ajax_referer( 'wsic_batch_nonce', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'دسترسی غیرمجاز.', 'websila-image-compressor' ) ) );
+		}
+
+		wp_send_json_success( array(
+			'failures' => $this->get_failures(),
+			'state'    => $this->get_state(),
+		) );
+	}
+
+	/**
+	 * AJAX: Clear batch failure log.
+	 */
+	public function ajax_clear_batch_failures() {
+		check_ajax_referer( 'wsic_batch_nonce', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'دسترسی غیرمجاز.', 'websila-image-compressor' ) ) );
+		}
+
+		$this->clear_failures();
+		wp_send_json_success( array( 'message' => __( 'لیست خطاها پاک شد.', 'websila-image-compressor' ) ) );
 	}
 }

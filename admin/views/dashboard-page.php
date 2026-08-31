@@ -11,6 +11,10 @@
  * @var int    $webp_count
  * @var int    $avif_count
  * @var array  $queue_summary
+ * @var array  $batch_failures
+ * @var array|null $thumbnail_pending
+ * @var int    $duplicate_count
+ * @var string $background_label
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -165,4 +169,88 @@ $media_progress = $total_images > 0 ? min( 100, (int) round( ( $processed_attach
 			<?php endif; ?>
 		</section>
 	</div>
+
+	<?php if ( ! empty( $thumbnail_pending ) ) : ?>
+	<section class="wsic-dash-panel wsic-dash-panel--notice">
+		<div class="wsic-dash-panel__head">
+			<h2><?php esc_html_e( 'اندازه‌های تصویر تغییر کرده‌اند', 'websila-image-compressor' ); ?></h2>
+		</div>
+		<p>
+			<?php
+			printf(
+				/* translators: %d: attachment count */
+				esc_html__( 'قالب یا افزونه جدیدی اندازه‌های thumbnail جدیدی ثبت کرده است. %d تصویر ممکن است نیاز به بازسازی thumbnail داشته باشند.', 'websila-image-compressor' ),
+				(int) ( $thumbnail_pending['count'] ?? 0 )
+			);
+			?>
+		</p>
+		<div class="wsic-batch-actions">
+			<button type="button" class="button button-primary" id="wsic-regen-thumbnails">
+				<?php esc_html_e( 'بازسازی thumbnailها', 'websila-image-compressor' ); ?>
+			</button>
+		</div>
+		<div class="wsic-progress-wrap" id="wsic-regen-progress-wrap" style="display:none;">
+			<div class="wsic-progress-bar">
+				<div class="wsic-progress-fill" id="wsic-regen-progress-fill" style="width:0%"></div>
+			</div>
+			<p class="wsic-progress-text" id="wsic-regen-progress-text">0%</p>
+		</div>
+		<div id="wsic-regen-message" class="wsic-message" style="display:none;"></div>
+	</section>
+	<?php endif; ?>
+
+	<?php if ( ! empty( $batch_failures ) ) : ?>
+	<section class="wsic-dash-panel wsic-dash-panel--failures">
+		<div class="wsic-dash-panel__head">
+			<h2><?php esc_html_e( 'خطاهای پردازش گروهی', 'websila-image-compressor' ); ?></h2>
+			<button type="button" class="button button-small" id="wsic-clear-batch-failures">
+				<?php esc_html_e( 'پاک کردن', 'websila-image-compressor' ); ?>
+			</button>
+		</div>
+		<table class="wp-list-table widefat fixed striped wsic-failures-table">
+			<thead>
+				<tr>
+					<th><?php esc_html_e( 'تصویر', 'websila-image-compressor' ); ?></th>
+					<th><?php esc_html_e( 'پیام خطا', 'websila-image-compressor' ); ?></th>
+					<th><?php esc_html_e( 'زمان', 'websila-image-compressor' ); ?></th>
+				</tr>
+			</thead>
+			<tbody id="wsic-batch-failures-tbody">
+				<?php foreach ( array_slice( $batch_failures, 0, 20 ) as $failure ) : ?>
+				<tr>
+					<td>
+						<?php if ( ! empty( $failure['edit_link'] ) ) : ?>
+							<a href="<?php echo esc_url( $failure['edit_link'] ); ?>"><?php echo esc_html( $failure['title'] ?? '' ); ?></a>
+						<?php else : ?>
+							<?php echo esc_html( $failure['title'] ?? '' ); ?>
+						<?php endif; ?>
+					</td>
+					<td class="wsic-queue-error"><?php echo esc_html( $failure['message'] ?? '' ); ?></td>
+					<td><?php echo esc_html( ! empty( $failure['time'] ) ? wp_date( 'Y-m-d H:i', $failure['time'] ) : '' ); ?></td>
+				</tr>
+				<?php endforeach; ?>
+			</tbody>
+		</table>
+	</section>
+	<?php endif; ?>
+
+	<?php if ( WSIC_Settings::instance()->get( 'duplicate_detection_enabled' ) ) : ?>
+	<section class="wsic-dash-panel wsic-dash-panel--duplicates">
+		<div class="wsic-dash-panel__head">
+			<h2><?php esc_html_e( 'تصاویر تکراری', 'websila-image-compressor' ); ?></h2>
+			<span class="wsic-badge-info"><?php echo esc_html( number_format_i18n( $duplicate_count ) ); ?></span>
+		</div>
+		<p class="wsic-description"><?php esc_html_e( 'تصاویری که محتوای یکسانی دارند (بر اساس هش فایل).', 'websila-image-compressor' ); ?></p>
+		<div class="wsic-batch-actions">
+			<button type="button" class="button" id="wsic-scan-duplicates"><?php esc_html_e( 'اسکن کتابخانه', 'websila-image-compressor' ); ?></button>
+		</div>
+		<div class="wsic-progress-wrap" id="wsic-dup-progress-wrap" style="display:none;">
+			<div class="wsic-progress-bar">
+				<div class="wsic-progress-fill" id="wsic-dup-progress-fill" style="width:0%"></div>
+			</div>
+			<p class="wsic-progress-text" id="wsic-dup-progress-text">0%</p>
+		</div>
+		<div id="wsic-duplicates-list"></div>
+	</section>
+	<?php endif; ?>
 </div>

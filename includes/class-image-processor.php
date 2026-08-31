@@ -71,6 +71,15 @@ class WSIC_Image_Processor {
 			}
 		}
 
+		// Optional PNG-without-transparency → JPEG conversion.
+		if ( $this->settings->get( 'png_to_jpeg_enabled', false ) ) {
+			$converted = $this->safe_convert_png_to_jpeg( $file_path, $errors );
+			if ( $converted ) {
+				$file_path              = $converted;
+				$generated['original']  = $file_path;
+			}
+		}
+
 		try {
 			$editor = $this->get_image_editor( $file_path );
 			if ( is_wp_error( $editor ) ) {
@@ -100,6 +109,22 @@ class WSIC_Image_Processor {
 					$this->record_exception( $errors, $e, 'compress', $file_path );
 				} catch ( Throwable $e ) {
 					$this->record_exception( $errors, $e, 'compress', $file_path );
+				}
+
+				if ( $this->settings->get( 'watermark_enabled', false ) ) {
+					$this->safe_apply_watermark( $editor, $file_path, $errors );
+					try {
+						$quality = $this->get_quality_for_file( $file_path );
+						$editor->set_quality( $quality );
+						$saved = $editor->save( $file_path );
+						if ( is_wp_error( $saved ) ) {
+							$this->record_step_error( $errors, $saved, 'watermark_save', $file_path );
+						}
+					} catch ( Exception $e ) {
+						$this->record_exception( $errors, $e, 'watermark_save', $file_path );
+					} catch ( Throwable $e ) {
+						$this->record_exception( $errors, $e, 'watermark_save', $file_path );
+					}
 				}
 			}
 
@@ -858,5 +883,235 @@ class WSIC_Image_Processor {
 	 */
 	public function process_thumbnail( $file_path ) {
 		return $this->process( $file_path );
+	}
+
+	/**
+	 * Check if a PNG image has transparency.
+	 *
+	 * @param string $file_path PNG file path.
+	 * @return bool
+	 */
+	public function png_has_transparency( $file_path ) {
+		if ( 'image/png' !== wp_get_image_mime( $file_path ) ) {
+			return false;
+		}
+
+		if ( extension_loaded( 'imagick' ) && class_exists( 'Imagick' ) ) {
+			try {
+				$imagick = new Imagick( $file_path );
+				$alpha   = $imagick->getImageAlphaChannel();
+				$imagick->destroy();
+				return Imagick::ALPHACHANNEL_UNDEFINED !== $alpha && Imagick::ALPHACHANNEL_DEACTIVATE !== $alpha;
+			} catch ( Exception $e ) {
+				// Fall through to GD check.
+			}
+		}
+
+		if ( ! function_exists( 'imagecreatefrompng' ) ) {
+			return true;
+		}
+
+		$image = @imagecreatefrompng( $file_path );
+		if ( ! $image ) {
+			return true;
+		}
+
+		$width  = imagesx( $image );
+		$height = imagesy( $image );
+
+		for ( $x = 0; $x < min( $width, 50 ); $x++ ) {
+			for ( $y = 0; $y < min( $height, 50 ); $y++ ) {
+				$rgba = imagecolorat( $image, $x, $y );
+				$alpha = ( $rgba & 0x7F000000 ) >> 24;
+				if ( $alpha > 0 ) {
+					imagedestroy( $image );
+					return true;
+				}
+			}
+		}
+
+		imagedestroy( $image );
+		return false;
+	}
+
+	/**
+	 * Convert opaque PNG to JPEG.
+	 *
+	 * @param string $file_path PNG file path.
+	 * @return string|false New JPEG path or false.
+	 */
+	public function convert_png_to_jpeg( $file_path ) {
+		if ( 'image/png' !== wp_get_image_mime( $file_path ) ) {
+			return false;
+		}
+
+		if ( $this->png_has_transparency( $file_path ) ) {
+			return false;
+		}
+
+		$jpeg_path = preg_replace( '/\.png$/i', '.jpg', $file_path );
+		if ( $jpeg_path === $file_path ) {
+			$jpeg_path = $file_path . '.jpg';
+		}
+
+		$editor = $this->get_image_editor( $file_path );
+		if ( is_wp_error( $editor ) ) {
+			return false;
+		}
+
+		$quality = (int) $this->settings->get( 'jpeg_quality', 82 );
+		$editor->set_quality( $quality );
+		$saved = $editor->save( $jpeg_path, 'image/jpeg' );
+
+		if ( is_wp_error( $saved ) ) {
+			return false;
+		}
+
+		if ( file_exists( $file_path ) && $jpeg_path !== $file_path ) {
+			wp_delete_file( $file_path );
+		}
+
+		return $jpeg_path;
+	}
+
+	/**
+	 * Convert PNG to JPEG with error isolation.
+	 *
+	 * @param string $file_path File path.
+	 * @param array  $errors    Errors collector.
+	 * @return string|false
+	 */
+	private function safe_convert_png_to_jpeg( $file_path, array &$errors ) {
+		try {
+			$converted = $this->convert_png_to_jpeg( $file_path );
+			if ( ! $converted ) {
+				return false;
+			}
+			return $converted;
+		} catch ( Exception $e ) {
+			$this->record_exception( $errors, $e, 'png_to_jpeg', $file_path );
+			return false;
+		} catch ( Throwable $e ) {
+			$this->record_exception( $errors, $e, 'png_to_jpeg', $file_path );
+			return false;
+		}
+	}
+
+	/**
+	 * Apply watermark overlay to image.
+	 *
+	 * @param WP_Image_Editor $editor    Image editor.
+	 * @param string          $file_path Target file path.
+	 * @return bool|WP_Error
+	 */
+	public function apply_watermark( $editor, $file_path ) {
+		$watermark_id = (int) $this->settings->get( 'watermark_image_id', 0 );
+		if ( ! $watermark_id ) {
+			return new WP_Error( 'wsic_no_watermark', __( 'تصویر واترمارک تنظیم نشده است.', 'websila-image-compressor' ) );
+		}
+
+		$watermark_path = get_attached_file( $watermark_id );
+		if ( ! $watermark_path || ! file_exists( $watermark_path ) ) {
+			return new WP_Error( 'wsic_watermark_missing', __( 'فایل واترمارک یافت نشد.', 'websila-image-compressor' ) );
+		}
+
+		$wm_editor = $this->get_image_editor( $watermark_path );
+		if ( is_wp_error( $wm_editor ) ) {
+			return $wm_editor;
+		}
+
+		$image_size = $editor->get_size();
+		$wm_size    = $wm_editor->get_size();
+
+		if ( is_wp_error( $image_size ) || is_wp_error( $wm_size ) ) {
+			return new WP_Error( 'wsic_watermark_size', __( 'خواندن ابعاد تصویر ناموفق بود.', 'websila-image-compressor' ) );
+		}
+
+		$scale_pct = (int) $this->settings->get( 'watermark_scale', 20 );
+		$target_w  = max( 10, (int) round( $image_size['width'] * ( $scale_pct / 100 ) ) );
+		$ratio     = $target_w / max( 1, $wm_size['width'] );
+		$target_h  = max( 10, (int) round( $wm_size['height'] * $ratio ) );
+
+		$resized = $wm_editor->resize( $target_w, $target_h, false );
+		if ( is_wp_error( $resized ) ) {
+			return $resized;
+		}
+
+		$opacity = (int) $this->settings->get( 'watermark_opacity', 80 );
+		if ( method_exists( $wm_editor, 'set_opacity' ) ) {
+			$wm_editor->set_opacity( $opacity );
+		}
+
+		$position = $this->settings->get( 'watermark_position', 'bottom-right' );
+		$dest_x   = 10;
+		$dest_y   = 10;
+
+		switch ( $position ) {
+			case 'top-left':
+				$dest_x = 10;
+				$dest_y = 10;
+				break;
+			case 'top-center':
+				$dest_x = (int) round( ( $image_size['width'] - $target_w ) / 2 );
+				$dest_y = 10;
+				break;
+			case 'top-right':
+				$dest_x = $image_size['width'] - $target_w - 10;
+				$dest_y = 10;
+				break;
+			case 'center-left':
+				$dest_x = 10;
+				$dest_y = (int) round( ( $image_size['height'] - $target_h ) / 2 );
+				break;
+			case 'center':
+				$dest_x = (int) round( ( $image_size['width'] - $target_w ) / 2 );
+				$dest_y = (int) round( ( $image_size['height'] - $target_h ) / 2 );
+				break;
+			case 'center-right':
+				$dest_x = $image_size['width'] - $target_w - 10;
+				$dest_y = (int) round( ( $image_size['height'] - $target_h ) / 2 );
+				break;
+			case 'bottom-left':
+				$dest_x = 10;
+				$dest_y = $image_size['height'] - $target_h - 10;
+				break;
+			case 'bottom-center':
+				$dest_x = (int) round( ( $image_size['width'] - $target_w ) / 2 );
+				$dest_y = $image_size['height'] - $target_h - 10;
+				break;
+			case 'bottom-right':
+			default:
+				$dest_x = $image_size['width'] - $target_w - 10;
+				$dest_y = $image_size['height'] - $target_h - 10;
+				break;
+		}
+
+		$result = $editor->merge( $wm_editor, array(
+			'opacity' => $opacity,
+			'x'       => max( 0, $dest_x ),
+			'y'       => max( 0, $dest_y ),
+		) );
+
+		return is_wp_error( $result ) ? $result : true;
+	}
+
+	/**
+	 * Apply watermark with error isolation.
+	 *
+	 * @param WP_Image_Editor $editor    Image editor.
+	 * @param string          $file_path File path.
+	 * @param array           $errors    Errors collector.
+	 */
+	private function safe_apply_watermark( $editor, $file_path, array &$errors ) {
+		try {
+			$result = $this->apply_watermark( $editor, $file_path );
+			if ( is_wp_error( $result ) ) {
+				$this->record_step_error( $errors, $result, 'watermark', $file_path );
+			}
+		} catch ( Exception $e ) {
+			$this->record_exception( $errors, $e, 'watermark', $file_path );
+		} catch ( Throwable $e ) {
+			$this->record_exception( $errors, $e, 'watermark', $file_path );
+		}
 	}
 }

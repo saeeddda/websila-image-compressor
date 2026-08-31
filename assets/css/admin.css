@@ -651,6 +651,29 @@
 	margin-top: 4px;
 	font-size: 11px;
 	color: var(--wsic-error);
+	max-width: 280px;
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.wsic-failures-table .wsic-queue-error {
+	max-width: none;
+	white-space: normal;
+}
+
+.wsic-dash-panel--failures .wsic-dash-panel__head,
+.wsic-dash-panel--duplicates .wsic-dash-panel__head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.wsic-dash-panel--notice {
+	border-color: var(--wsic-warning);
+	background: var(--wsic-warning-soft, #fffbeb);
 }
 
 .wsic-queue-failed {
