@@ -108,6 +108,7 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 - Top-level menu **Image Compressor** + subpages.
 - Registers settings group; enqueues `admin.css` / `admin.js` + localized strings.
 - Render methods include views and assemble data for templates.
+- AJAX `wsic_save_settings` persists the settings form without a page reload.
 
 ## Extension guidance
 

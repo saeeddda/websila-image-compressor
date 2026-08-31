@@ -93,6 +93,82 @@
 	margin-top: 8px;
 }
 
+.wsic-settings-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 18px;
+	padding: 6px;
+	background: var(--wsic-surface);
+	border: 1px solid var(--wsic-border);
+	border-radius: var(--wsic-radius);
+	box-shadow: var(--wsic-shadow);
+}
+
+.wsic-settings-tab {
+	appearance: none;
+	border: 0;
+	background: transparent;
+	color: var(--wsic-muted);
+	font-family: var(--wsic-font);
+	font-size: 0.9rem;
+	font-weight: 600;
+	line-height: 1.4;
+	padding: 10px 16px;
+	border-radius: 10px;
+	cursor: pointer;
+	transition: color var(--wsic-transition), background var(--wsic-transition), box-shadow var(--wsic-transition);
+}
+
+.wsic-settings-tab:hover,
+.wsic-settings-tab:focus-visible {
+	color: var(--wsic-text);
+	background: var(--wsic-bg);
+	outline: none;
+}
+
+.wsic-settings-tab.is-active {
+	color: #fff;
+	background: linear-gradient(135deg, var(--wsic-primary) 0%, var(--wsic-accent) 100%);
+	box-shadow: 0 2px 8px rgba(15, 118, 110, 0.28);
+}
+
+.wsic-settings-panel {
+	display: none;
+	flex-direction: column;
+	gap: 22px;
+	margin-top: 0;
+}
+
+.wsic-settings-panel.is-active {
+	display: flex;
+}
+
+.wsic-settings-panel[hidden] {
+	display: none !important;
+}
+
+.wsic-settings-savebar {
+	position: sticky;
+	bottom: 12px;
+	z-index: 20;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	margin-top: 18px;
+}
+
+.wsic-settings-savebar .wsic-message {
+	margin: 0;
+	flex: 1;
+}
+
+.wsic-settings-savebar .button-primary {
+	flex-shrink: 0;
+	min-width: 160px;
+}
+
 .wsic-card {
 	position: relative;
 	background: var(--wsic-surface);
@@ -1054,5 +1130,28 @@
 	.wsic-dash-panel__head {
 		flex-direction: column;
 		align-items: flex-start;
+	}
+
+	.wsic-settings-tabs {
+		gap: 4px;
+		padding: 4px;
+	}
+
+	.wsic-settings-tab {
+		flex: 1 1 calc(50% - 4px);
+		text-align: center;
+		font-size: 0.82rem;
+		padding: 9px 10px;
+	}
+
+	.wsic-settings-savebar {
+		flex-direction: column-reverse;
+		align-items: stretch;
+		bottom: 8px;
+	}
+
+	.wsic-settings-savebar .button-primary {
+		width: 100%;
+		min-width: 0;
 	}
 }

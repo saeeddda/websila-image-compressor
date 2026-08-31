@@ -99,6 +99,13 @@ Format for every entry:
 - **Summary:** Added settings to keep an uncompressed copy of the main upload before the compression pipeline runs. Backup filename uses a configurable prefix or suffix marker (default `-original`); existing backups are not overwritten on re-process.
 - **Files:** `includes/class-settings.php`, `includes/class-image-processor.php`, `includes/class-upload-handler.php`, `includes/class-batch-optimizer.php`, `admin/views/settings-page.php`
 
+## 2026-08-31 18:15 — Tabbed settings page with AJAX save
+
+- **Author:** Saeed Noori
+- **Type:** feature
+- **Summary:** Split the long settings screen into five tabs and save via AJAX so the page no longer full-reloads. Active tab is remembered in the URL hash and localStorage; POST submit remains as a no-JS fallback.
+- **Files:** `admin/views/settings-page.php`, `admin/class-admin.php`, `assets/js/admin.js`, `assets/css/admin.css`
+
 ## 2026-08-31 17:30 — Seven planned features (thumbnails, failures UI, i18n, background, PNG→JPEG, watermark, duplicates)
 
 - **Author:** Saeed Noori

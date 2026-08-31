@@ -28,6 +28,7 @@ description: >-
 - [x] Optional PNG-without-transparency → JPEG conversion
 - [x] Watermark support
 - [x] Duplicate image detection
+- [x] Tabbed settings page with AJAX save (no full reload)
 
 ## Planned
 

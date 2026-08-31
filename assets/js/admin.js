@@ -545,6 +545,182 @@
 		}
 	};
 
+	var SettingsPage = {
+		storageKey: 'wsic_settings_tab',
+		saveLabel: '',
+
+		init: function () {
+			this.$form = $('#wsic-settings-form');
+			if (!this.$form.length) {
+				return;
+			}
+
+			this.$tabs = $('.wsic-settings-tab');
+			this.$panels = $('.wsic-settings-panel');
+			this.$message = $('#wsic-settings-message');
+			this.$submit = this.$form.find('.wsic-settings-savebar [type="submit"]');
+			this.saveLabel = this.$submit.val();
+
+			this.bindTabs();
+			this.bindSave();
+			this.restoreTab();
+		},
+
+		bindTabs: function () {
+			var self = this;
+
+			this.$tabs.on('click', function () {
+				self.activate($(this).data('tab'), true);
+			});
+
+			this.$tabs.on('keydown', function (e) {
+				var keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+				if (keys.indexOf(e.key) === -1) {
+					return;
+				}
+
+				e.preventDefault();
+				var $items = self.$tabs;
+				var index = $items.index(this);
+				var isRtl = $('html').attr('dir') === 'rtl';
+				var next = index;
+
+				if (e.key === 'Home') {
+					next = 0;
+				} else if (e.key === 'End') {
+					next = $items.length - 1;
+				} else {
+					var delta = e.key === 'ArrowRight' ? 1 : -1;
+					if (isRtl) {
+						delta = -delta;
+					}
+					next = (index + delta + $items.length) % $items.length;
+				}
+
+				self.activate($items.eq(next).data('tab'), true);
+				$items.eq(next).trigger('focus');
+			});
+		},
+
+		restoreTab: function () {
+			var hash = (window.location.hash || '').replace('#', '');
+			var fromHash = hash.indexOf('wsic-') === 0 ? hash.replace('wsic-', '') : '';
+			var stored = '';
+
+			try {
+				stored = window.localStorage.getItem(this.storageKey) || '';
+			} catch (err) {
+				stored = '';
+			}
+
+			var tab = fromHash || stored;
+			if (tab && this.$tabs.filter('[data-tab="' + tab + '"]').length) {
+				this.activate(tab, false);
+			}
+		},
+
+		activate: function (tab, persist) {
+			if (!tab) {
+				return;
+			}
+
+			this.$tabs.each(function () {
+				var $tab = $(this);
+				var active = $tab.data('tab') === tab;
+				$tab.toggleClass('is-active', active);
+				$tab.attr('aria-selected', active ? 'true' : 'false');
+				$tab.attr('tabindex', active ? '0' : '-1');
+			});
+
+			this.$panels.each(function () {
+				var $panel = $(this);
+				var active = $panel.attr('id') === 'wsic-panel-' + tab;
+				$panel.toggleClass('is-active', active);
+				if (active) {
+					$panel.removeAttr('hidden');
+				} else {
+					$panel.attr('hidden', 'hidden');
+				}
+			});
+
+			if (!persist) {
+				return;
+			}
+
+			try {
+				window.localStorage.setItem(this.storageKey, tab);
+			} catch (err) {
+				// Ignore quota / private mode.
+			}
+
+			if (window.history && window.history.replaceState) {
+				window.history.replaceState(null, '', '#wsic-' + tab);
+			}
+		},
+
+		bindSave: function () {
+			var self = this;
+
+			this.$form.on('submit', function (e) {
+				e.preventDefault();
+				self.save();
+			});
+		},
+
+		save: function () {
+			var self = this;
+			var i18n = (window.wsicAdmin && wsicAdmin.i18n) || {};
+
+			this.$submit.prop('disabled', true).val(i18n.savingSettings || this.saveLabel);
+			this.showMessage(i18n.savingSettings || '', 'success');
+
+			$.post(wsicAdmin.ajaxUrl, this.$form.serialize() + '&action=wsic_save_settings')
+				.done(function (response) {
+					if (response.success) {
+						var text = (response.data && response.data.message) || i18n.settingsSaved;
+						self.showMessage(text, 'success');
+					} else {
+						self.showMessage(
+							(response.data && response.data.message) ? response.data.message : i18n.settingsError,
+							'error'
+						);
+					}
+				})
+				.fail(function () {
+					self.showMessage(i18n.settingsError || i18n.error, 'error');
+				})
+				.always(function () {
+					self.$submit.prop('disabled', false).val(self.saveLabel);
+				});
+		},
+
+		showMessage: function (text, type) {
+			var self = this;
+
+			if (this._msgTimer) {
+				clearTimeout(this._msgTimer);
+				this._msgTimer = null;
+			}
+
+			if (!text) {
+				this.$message.hide();
+				return;
+			}
+
+			this.$message
+				.removeClass('success error')
+				.addClass(type)
+				.text(text)
+				.show();
+
+			if (type === 'success' && text !== ((window.wsicAdmin && wsicAdmin.i18n && wsicAdmin.i18n.savingSettings) || '')) {
+				this._msgTimer = setTimeout(function () {
+					self.$message.fadeOut(200);
+				}, 4000);
+			}
+		}
+	};
+
 	$(document).ready(function () {
 		if ($('#wsic-start-batch').length) {
 			BatchOptimizer.init();
@@ -554,6 +730,7 @@
 		QueueManager.init();
 		DashboardExtras.init();
 		WatermarkPicker.init();
+		SettingsPage.init();
 	});
 
 	var DashboardExtras = {

@@ -38,6 +38,7 @@ class WSIC_Admin {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+		add_action( 'wp_ajax_wsic_save_settings', array( $this, 'ajax_save_settings' ) );
 	}
 
 	/**
@@ -188,6 +189,9 @@ class WSIC_Admin {
 					'scanning'          => __( 'در حال اسکن...', 'websila-image-compressor' ),
 					'selectWatermark'   => __( 'انتخاب تصویر واترمارک', 'websila-image-compressor' ),
 					'removeWatermark'   => __( 'حذف', 'websila-image-compressor' ),
+					'savingSettings'    => __( 'در حال ذخیره...', 'websila-image-compressor' ),
+					'settingsSaved'     => __( 'تنظیمات ذخیره شد.', 'websila-image-compressor' ),
+					'settingsError'     => __( 'ذخیره تنظیمات ناموفق بود.', 'websila-image-compressor' ),
 				),
 			)
 		);
@@ -232,12 +236,33 @@ class WSIC_Admin {
 		$processor = new WSIC_Image_Processor();
 
 		if ( isset( $_POST['wsic_save_settings'] ) && check_admin_referer( 'wsic_settings_nonce' ) ) {
-			WSIC_Settings::instance()->update( wp_unslash( $_POST['wsic'] ?? array() ) );
+			$input = isset( $_POST['wsic'] ) && is_array( $_POST['wsic'] ) ? wp_unslash( $_POST['wsic'] ) : array();
+			WSIC_Settings::instance()->update( $input );
 			$settings = WSIC_Settings::instance()->get_all();
 			echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__( 'تنظیمات ذخیره شد.', 'websila-image-compressor' ) . '</p></div>';
 		}
 
 		include WSIC_PLUGIN_DIR . 'admin/views/settings-page.php';
+	}
+
+	/**
+	 * AJAX handler: save settings without a full page reload.
+	 */
+	public function ajax_save_settings() {
+		check_ajax_referer( 'wsic_settings_nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'دسترسی غیرمجاز.', 'websila-image-compressor' ) ) );
+		}
+
+		$input = isset( $_POST['wsic'] ) && is_array( $_POST['wsic'] ) ? wp_unslash( $_POST['wsic'] ) : array();
+		WSIC_Settings::instance()->update( $input );
+
+		wp_send_json_success(
+			array(
+				'message' => __( 'تنظیمات ذخیره شد.', 'websila-image-compressor' ),
+			)
+		);
 	}
 
 	/**

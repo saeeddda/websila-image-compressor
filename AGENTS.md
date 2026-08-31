@@ -36,6 +36,6 @@ This is the **mother file** for AI assistants working on **Websila Image Compres
 
 ## Last sync
 
-- **When:** 2026-08-31 17:30
+- **When:** 2026-08-31 18:15
 - **Author:** Saeed Noori
-- **Summary:** Implemented first 7 Planned TODO items: thumbnail regen, failure details UI, i18n files, background processing, PNG→JPEG, watermark, duplicate detection.
+- **Summary:** Settings page is now tabbed (عمومی، فرمت و نمایش، فایل‌ها، صف و پردازش، پیشرفته) and saves via AJAX without a full reload.

@@ -26,10 +26,16 @@ Menu root: **Image Compressor** (`dashicons-images-alt2`, position `80`). Capabi
 
 ### Settings
 
+- Tabbed UI (عمومی، فرمت و نمایش، فایل‌ها، صف و پردازش، پیشرفته). Active tab is kept in the URL hash and `localStorage`.
+  - **عمومی:** resize, compression, EXIF, image editor, PNG→JPEG
+  - **فرمت و نمایش:** alt format, frontend serve, format cleanup
+  - **فایل‌ها:** original backup/delete, upload validation, watermark
+  - **صف و پردازش:** queue/schedule, batch size, thumbnail regen, background processing
+  - **پیشرفته:** logging, duplicate detection
 - Image editor, validation limits, resize, qualities, exclusive alt format.
 - Frontend serve + picture fallback, EXIF, delete original, batch size.
 - Queue/schedule options; delete generated WebP/AVIF actions.
-- Saved via POST + `wsic_settings_nonce` → `WSIC_Settings::update()`.
+- Saved via AJAX `wsic_save_settings` (nonce `wsic_settings_nonce`) without a full reload; POST fallback if JS is off.
 
 ### Processing Queue
 

@@ -59,7 +59,7 @@ Upload → Validate → Media Library → Queue
 | `wp_handle_upload` | Upload_Handler | Process original (or enqueue) |
 | `wp_generate_attachment_metadata` | Upload_Handler | Process thumbnails / enqueue |
 | `wp_image_editors` | Image_Processor | Prefer GD/Imagick from settings |
-| `wp_ajax_wsic_*` | Batch / Queue / Media / Cleaner | Admin AJAX |
+| `wp_ajax_wsic_*` | Batch / Queue / Media / Cleaner / Admin | Admin AJAX (incl. settings save) |
 | Cron `wsic_queue_cron` | Queue | Scheduled chunk processing |
 
 ## Data stores
