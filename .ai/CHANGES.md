@@ -64,6 +64,27 @@ Format for every entry:
 
 ---
 
+## 2026-08-31 16:37 — Dashboard simplification and dedicated layout
+
+- **Author:** Saeed Noori
+- **Type:** feature
+- **Summary:** Removed queue, active config, server status, and logs cards from dashboard; added hero + KPI layout with dashboard-only CSS.
+- **Files:** `admin/views/dashboard-page.php`, `assets/css/admin.css`, `admin/class-admin.php`
+
+## 2026-08-31 16:26 — Settings UX: heading fonts, inputs, file size in MB
+
+- **Author:** Saeed Noori
+- **Type:** fix
+- **Summary:** Applied Vazirmatn to all heading tags, set 200px min-width on form inputs, and changed max upload size setting to megabytes in the UI while persisting bytes internally.
+- **Files:** `assets/css/admin.css`, `includes/class-settings.php`, `admin/views/settings-page.php`
+
+## 2026-08-31 16:00 — Admin UI redesign and assets restructure
+
+- **Author:** Saeed Noori
+- **Type:** feature
+- **Summary:** Moved admin CSS/JS to `assets/`, integrated Vazirmatn font, and refreshed plugin admin styling (cards, typography, colors, forms, tables).
+- **Files:** `assets/css/admin.css`, `assets/js/admin.js`, `assets/fonts/vazirmatn/*`, `admin/class-admin.php`, `includes/class-media-library.php`, `.ai/CONVENTIONS.md`, `.ai/PAGES.md`, `.ai/ARCHITECTURE.md`
+
 ## 2026-08-31 15:47 — Queue session limits and multi-schedule
 
 - **Author:** Saeed Noori

@@ -81,7 +81,8 @@ websila-image-compressor/
 ├── websila-image-compressor.php
 ├── uninstall.php
 ├── includes/          # Core + processing + jobs + delivery
-├── admin/             # Menu, views, assets
+├── admin/             # Menu + PHP views
+├── assets/            # CSS, JS, fonts
 └── .ai/               # AI project knowledge (this folder)
 ```
 

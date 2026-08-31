@@ -43,8 +43,9 @@ Menu root: **Image Compressor** (`dashicons-images-alt2`, position `80`). Capabi
 
 ## Assets
 
-- CSS: `admin/css/admin.css` handle `wsic-admin`
-- JS: `admin/js/admin.js` handle `wsic-admin`
+- CSS: `assets/css/admin.css` handle `wsic-admin` (depends on `wsic-vazirmatn`)
+- Font: `assets/fonts/vazirmatn/vazirmatn-font.css` handle `wsic-vazirmatn`
+- JS: `assets/js/admin.js` handle `wsic-admin`
 - Loaded only when `$hook` contains `websila-image-compressor` or `wsic-`
 - Localized object: `wsicAdmin` (ajaxUrl, nonces, i18n)
 

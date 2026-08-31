@@ -233,7 +233,10 @@ class WSIC_Settings {
 		$output['backup_position'] = in_array( $position, array( 'prefix', 'suffix' ), true ) ? $position : 'suffix';
 
 		$output['delete_original']      = ! empty( $input['delete_original'] );
-		$output['max_file_size']        = absint( $input['max_file_size'] ?? 15 * 1024 * 1024 );
+
+		$max_mb = isset( $input['max_file_size_mb'] ) ? (float) $input['max_file_size_mb'] : 15;
+		$max_mb = min( 512, max( 1, $max_mb ) );
+		$output['max_file_size']        = (int) round( $max_mb * 1024 * 1024 );
 		$output['max_width']            = absint( $input['max_width'] ?? 5000 );
 		$output['max_height']           = absint( $input['max_height'] ?? 5000 );
 		$output['batch_size']           = min( 50, max( 1, absint( $input['batch_size'] ?? 10 ) ) );

@@ -36,6 +36,6 @@ This is the **mother file** for AI assistants working on **Websila Image Compres
 
 ## Last sync
 
-- **When:** 2026-08-31 15:47
+- **When:** 2026-08-31 16:37
 - **Author:** Saeed Noori
-- **Summary:** Queue session processing with runtime/item limits, multiple daily schedule times, raised batch cap to 200.
+- **Summary:** Simplified dashboard (removed queue/config/server/logs cards) with dedicated dashboard layout and styles.

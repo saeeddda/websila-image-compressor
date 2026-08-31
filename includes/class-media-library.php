@@ -390,15 +390,22 @@ class WSIC_Media_Library {
 		}
 
 		wp_enqueue_style(
-			'wsic-admin',
-			WSIC_PLUGIN_URL . 'admin/css/admin.css',
+			'wsic-vazirmatn',
+			WSIC_PLUGIN_URL . 'assets/fonts/vazirmatn/vazirmatn-font.css',
 			array(),
+			WSIC_VERSION
+		);
+
+		wp_enqueue_style(
+			'wsic-admin',
+			WSIC_PLUGIN_URL . 'assets/css/admin.css',
+			array( 'wsic-vazirmatn' ),
 			WSIC_VERSION
 		);
 
 		wp_enqueue_script(
 			'wsic-admin',
-			WSIC_PLUGIN_URL . 'admin/js/admin.js',
+			WSIC_PLUGIN_URL . 'assets/js/admin.js',
 			array( 'jquery' ),
 			WSIC_VERSION,
 			true

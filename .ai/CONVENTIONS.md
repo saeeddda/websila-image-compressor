@@ -42,8 +42,8 @@ description: >-
 |--------|----------|
 | Business logic | `includes/class-*.php` |
 | Admin menu / page glue | `admin/class-admin.php` |
-| Page markup | `admin/views/*.php` |
-| Admin CSS/JS | `admin/css`, `admin/js` |
+| Admin page markup | `admin/views/*.php` |
+| Static assets (CSS/JS/fonts) | `assets/css`, `assets/js`, `assets/fonts` |
 | AI knowledge | `.ai/*.md` |
 
 ## AI workflow (mandatory)

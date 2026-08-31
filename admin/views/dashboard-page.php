@@ -11,163 +11,117 @@
  * @var int    $webp_count
  * @var int    $avif_count
  * @var array  $queue_summary
- * @var array  $settings
- * @var array  $logs
- * @var WSIC_Image_Processor $processor
  */
 
 defined( 'ABSPATH' ) || exit;
 
-$queue_counts   = $queue_summary['counts'] ?? array();
-$queue_paused   = ! empty( $queue_summary['paused'] );
-$alt_format     = $settings['alt_format'] ?? 'webp';
-$alt_labels     = array(
-	'webp' => __( 'WebP', 'websila-image-compressor' ),
-	'avif' => __( 'AVIF', 'websila-image-compressor' ),
-	'none' => __( 'هیچ‌کدام', 'websila-image-compressor' ),
-);
-$alt_label      = $alt_labels[ $alt_format ] ?? $alt_format;
-$log_count      = is_array( $logs ) ? count( $logs ) : 0;
-$today          = wp_date( 'Y-m-d' );
-$today_log_size = 0;
-if ( ! empty( $logs ) ) {
-	foreach ( $logs as $log_row ) {
-		if ( ! empty( $log_row['date'] ) && $log_row['date'] === $today ) {
-			$today_log_size = (int) ( $log_row['size'] ?? 0 );
-			break;
-		}
-	}
-}
+$saved_bytes    = (int) ( $stats['saved_size'] ?? 0 );
+$reduction_pct  = WSIC_Statistics::instance()->get_average_reduction();
+$media_progress = $total_images > 0 ? min( 100, (int) round( ( $processed_attachments / $total_images ) * 100 ) ) : 0;
 ?>
-<div class="wrap wsic-wrap">
-	<h1><?php esc_html_e( 'Websila Image Compressor', 'websila-image-compressor' ); ?></h1>
+<div class="wrap wsic-wrap wsic-dashboard">
+	<header class="wsic-dash-hero">
+		<div class="wsic-dash-hero__content">
+			<p class="wsic-dash-hero__eyebrow"><?php esc_html_e( 'داشبورد فشرده‌سازی تصاویر', 'websila-image-compressor' ); ?></p>
+			<h1><?php esc_html_e( 'Websila Image Compressor', 'websila-image-compressor' ); ?></h1>
+			<p class="wsic-dash-hero__lead">
+				<?php esc_html_e( 'نمای کلی عملکرد بهینه‌سازی تصاویر کتابخانه رسانه.', 'websila-image-compressor' ); ?>
+			</p>
+		</div>
+		<div class="wsic-dash-hero__highlights">
+			<div class="wsic-dash-highlight wsic-dash-highlight--success">
+				<span class="wsic-dash-highlight__value"><?php echo esc_html( WSIC_Statistics::format_bytes( $saved_bytes ) ); ?></span>
+				<span class="wsic-dash-highlight__label"><?php esc_html_e( 'فضای ذخیره‌شده', 'websila-image-compressor' ); ?></span>
+			</div>
+			<div class="wsic-dash-highlight wsic-dash-highlight--accent">
+				<span class="wsic-dash-highlight__value"><?php echo esc_html( $reduction_pct ); ?>%</span>
+				<span class="wsic-dash-highlight__label"><?php esc_html_e( 'میانگین کاهش حجم', 'websila-image-compressor' ); ?></span>
+			</div>
+			<div class="wsic-dash-highlight">
+				<span class="wsic-dash-highlight__value"><?php echo esc_html( number_format_i18n( $unprocessed ) ); ?></span>
+				<span class="wsic-dash-highlight__label"><?php esc_html_e( 'در انتظار پردازش', 'websila-image-compressor' ); ?></span>
+			</div>
+		</div>
+	</header>
 
-	<div class="wsic-grid">
-		<div class="wsic-card wsic-stats-card">
+	<section class="wsic-dash-panel wsic-dash-panel--stats">
+		<div class="wsic-dash-panel__head">
 			<h2><?php esc_html_e( 'گزارشات فشرده‌سازی', 'websila-image-compressor' ); ?></h2>
-			<div class="wsic-stats-grid">
-				<div class="wsic-stat">
-					<span class="wsic-stat-value"><?php echo esc_html( number_format_i18n( $processed_attachments ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'تصاویر بهینه‌شده', 'websila-image-compressor' ); ?></span>
+		</div>
+		<div class="wsic-dash-kpi-grid">
+			<article class="wsic-dash-kpi">
+				<span class="wsic-dash-kpi__value"><?php echo esc_html( number_format_i18n( $processed_attachments ) ); ?></span>
+				<span class="wsic-dash-kpi__label"><?php esc_html_e( 'تصاویر بهینه‌شده', 'websila-image-compressor' ); ?></span>
+			</article>
+			<article class="wsic-dash-kpi">
+				<span class="wsic-dash-kpi__value"><?php echo esc_html( number_format_i18n( $stats['processed_count'] ) ); ?></span>
+				<span class="wsic-dash-kpi__label"><?php esc_html_e( 'فایل‌های پردازش‌شده', 'websila-image-compressor' ); ?></span>
+			</article>
+			<article class="wsic-dash-kpi wsic-dash-kpi--error">
+				<span class="wsic-dash-kpi__value"><?php echo esc_html( number_format_i18n( $stats['failed_count'] ) ); ?></span>
+				<span class="wsic-dash-kpi__label"><?php esc_html_e( 'ناموفق', 'websila-image-compressor' ); ?></span>
+			</article>
+			<article class="wsic-dash-kpi">
+				<span class="wsic-dash-kpi__value"><?php echo esc_html( WSIC_Statistics::format_bytes( $stats['original_size'] ) ); ?></span>
+				<span class="wsic-dash-kpi__label"><?php esc_html_e( 'حجم اولیه', 'websila-image-compressor' ); ?></span>
+			</article>
+			<article class="wsic-dash-kpi">
+				<span class="wsic-dash-kpi__value"><?php echo esc_html( WSIC_Statistics::format_bytes( $stats['final_size'] ) ); ?></span>
+				<span class="wsic-dash-kpi__label"><?php esc_html_e( 'حجم نهایی', 'websila-image-compressor' ); ?></span>
+			</article>
+		</div>
+		<p class="wsic-dash-note">
+			<?php esc_html_e( '«فایل‌های پردازش‌شده» شامل فایل اصلی و thumbnailهاست؛ «تصاویر بهینه‌شده» تعداد attachmentهای کتابخانه است.', 'websila-image-compressor' ); ?>
+		</p>
+	</section>
+
+	<div class="wsic-dash-split">
+		<section class="wsic-dash-panel wsic-dash-panel--library">
+			<div class="wsic-dash-panel__head">
+				<h2><?php esc_html_e( 'کتابخانه رسانه', 'websila-image-compressor' ); ?></h2>
+				<a class="wsic-dash-link" href="<?php echo esc_url( admin_url( 'upload.php' ) ); ?>">
+					<?php esc_html_e( 'باز کردن Media Library', 'websila-image-compressor' ); ?>
+				</a>
+			</div>
+
+			<div class="wsic-dash-progress-meta">
+				<span><?php esc_html_e( 'پیشرفت بهینه‌سازی', 'websila-image-compressor' ); ?></span>
+				<strong><?php echo esc_html( $media_progress ); ?>%</strong>
+			</div>
+			<div class="wsic-dash-progress-bar" role="progressbar" aria-valuenow="<?php echo esc_attr( $media_progress ); ?>" aria-valuemin="0" aria-valuemax="100">
+				<span class="wsic-dash-progress-bar__fill" style="width:<?php echo esc_attr( $media_progress ); ?>%"></span>
+			</div>
+
+			<div class="wsic-dash-library-grid">
+				<div class="wsic-dash-library-item">
+					<span class="wsic-dash-library-item__value"><?php echo esc_html( number_format_i18n( $total_images ) ); ?></span>
+					<span class="wsic-dash-library-item__label"><?php esc_html_e( 'کل تصاویر', 'websila-image-compressor' ); ?></span>
 				</div>
-				<div class="wsic-stat">
-					<span class="wsic-stat-value"><?php echo esc_html( number_format_i18n( $stats['processed_count'] ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'فایل‌های پردازش‌شده', 'websila-image-compressor' ); ?></span>
+				<div class="wsic-dash-library-item wsic-dash-library-item--success">
+					<span class="wsic-dash-library-item__value"><?php echo esc_html( number_format_i18n( $processed_attachments ) ); ?></span>
+					<span class="wsic-dash-library-item__label"><?php esc_html_e( 'بهینه‌شده', 'websila-image-compressor' ); ?></span>
 				</div>
-				<div class="wsic-stat">
-					<span class="wsic-stat-value wsic-stat-error"><?php echo esc_html( number_format_i18n( $stats['failed_count'] ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'ناموفق', 'websila-image-compressor' ); ?></span>
+				<div class="wsic-dash-library-item wsic-dash-library-item--warn">
+					<span class="wsic-dash-library-item__value"><?php echo esc_html( number_format_i18n( $unprocessed ) ); ?></span>
+					<span class="wsic-dash-library-item__label"><?php esc_html_e( 'پردازش‌نشده', 'websila-image-compressor' ); ?></span>
 				</div>
-				<div class="wsic-stat">
-					<span class="wsic-stat-value"><?php echo esc_html( WSIC_Statistics::format_bytes( $stats['original_size'] ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'حجم اولیه', 'websila-image-compressor' ); ?></span>
+				<div class="wsic-dash-library-item">
+					<span class="wsic-dash-library-item__value"><?php echo esc_html( number_format_i18n( $webp_count ) ); ?></span>
+					<span class="wsic-dash-library-item__label"><?php esc_html_e( 'دارای WebP', 'websila-image-compressor' ); ?></span>
 				</div>
-				<div class="wsic-stat">
-					<span class="wsic-stat-value"><?php echo esc_html( WSIC_Statistics::format_bytes( $stats['final_size'] ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'حجم نهایی', 'websila-image-compressor' ); ?></span>
-				</div>
-				<div class="wsic-stat">
-					<span class="wsic-stat-value wsic-stat-success"><?php echo esc_html( WSIC_Statistics::format_bytes( $stats['saved_size'] ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'فضای ذخیره‌شده', 'websila-image-compressor' ); ?></span>
-				</div>
-				<div class="wsic-stat">
-					<span class="wsic-stat-value wsic-stat-success"><?php echo esc_html( WSIC_Statistics::instance()->get_average_reduction() ); ?>%</span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'میانگین کاهش حجم', 'websila-image-compressor' ); ?></span>
+				<div class="wsic-dash-library-item">
+					<span class="wsic-dash-library-item__value"><?php echo esc_html( number_format_i18n( $avif_count ) ); ?></span>
+					<span class="wsic-dash-library-item__label"><?php esc_html_e( 'دارای AVIF', 'websila-image-compressor' ); ?></span>
 				</div>
 			</div>
-			<p class="wsic-stat-note">
-				<?php esc_html_e( '«فایل‌های پردازش‌شده» شامل فایل اصلی و thumbnailهاست؛ «تصاویر بهینه‌شده» تعداد attachmentهای کتابخانه است.', 'websila-image-compressor' ); ?>
-			</p>
-		</div>
+		</section>
 
-		<div class="wsic-card">
-			<h2><?php esc_html_e( 'کتابخانه رسانه', 'websila-image-compressor' ); ?></h2>
-			<div class="wsic-stats-grid">
-				<div class="wsic-stat">
-					<span class="wsic-stat-value"><?php echo esc_html( number_format_i18n( $total_images ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'کل تصاویر', 'websila-image-compressor' ); ?></span>
-				</div>
-				<div class="wsic-stat">
-					<span class="wsic-stat-value wsic-stat-success"><?php echo esc_html( number_format_i18n( $processed_attachments ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'بهینه‌شده', 'websila-image-compressor' ); ?></span>
-				</div>
-				<div class="wsic-stat">
-					<span class="wsic-stat-value"><?php echo esc_html( number_format_i18n( $unprocessed ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'پردازش‌نشده', 'websila-image-compressor' ); ?></span>
-				</div>
-				<div class="wsic-stat">
-					<span class="wsic-stat-value"><?php echo esc_html( number_format_i18n( $webp_count ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'دارای WebP', 'websila-image-compressor' ); ?></span>
-				</div>
-				<div class="wsic-stat">
-					<span class="wsic-stat-value"><?php echo esc_html( number_format_i18n( $avif_count ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'دارای AVIF', 'websila-image-compressor' ); ?></span>
-				</div>
+		<section class="wsic-dash-panel wsic-dash-panel--batch">
+			<div class="wsic-dash-panel__head">
+				<h2><?php esc_html_e( 'پردازش تصاویر موجود', 'websila-image-compressor' ); ?></h2>
 			</div>
-			<p class="wsic-card-footer">
-				<a href="<?php echo esc_url( admin_url( 'upload.php' ) ); ?>"><?php esc_html_e( 'باز کردن Media Library', 'websila-image-compressor' ); ?></a>
-			</p>
-		</div>
 
-		<div class="wsic-card">
-			<h2><?php esc_html_e( 'صف پردازش', 'websila-image-compressor' ); ?></h2>
-			<div class="wsic-stats-grid">
-				<div class="wsic-stat">
-					<span class="wsic-stat-value"><?php echo esc_html( number_format_i18n( $queue_counts['pending'] ?? 0 ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'در انتظار', 'websila-image-compressor' ); ?></span>
-				</div>
-				<div class="wsic-stat">
-					<span class="wsic-stat-value"><?php echo esc_html( number_format_i18n( $queue_counts['processing'] ?? 0 ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'در حال پردازش', 'websila-image-compressor' ); ?></span>
-				</div>
-				<div class="wsic-stat">
-					<span class="wsic-stat-value wsic-stat-success"><?php echo esc_html( number_format_i18n( $queue_counts['completed'] ?? 0 ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'انجام‌شده', 'websila-image-compressor' ); ?></span>
-				</div>
-				<div class="wsic-stat">
-					<span class="wsic-stat-value wsic-stat-error"><?php echo esc_html( number_format_i18n( $queue_counts['failed'] ?? 0 ) ); ?></span>
-					<span class="wsic-stat-label"><?php esc_html_e( 'ناموفق', 'websila-image-compressor' ); ?></span>
-				</div>
-			</div>
-			<ul class="wsic-info-list" style="margin-top:16px;">
-				<li>
-					<span><?php esc_html_e( 'حالت صف', 'websila-image-compressor' ); ?></span>
-					<span class="<?php echo ! empty( $queue_summary['enabled'] ) ? 'wsic-badge-success' : 'wsic-badge-info'; ?>">
-						<?php echo ! empty( $queue_summary['enabled'] ) ? esc_html__( 'فعال', 'websila-image-compressor' ) : esc_html__( 'غیرفعال', 'websila-image-compressor' ); ?>
-					</span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'وضعیت اجرا', 'websila-image-compressor' ); ?></span>
-					<span class="<?php echo $queue_paused ? 'wsic-badge-error' : 'wsic-badge-success'; ?>">
-						<?php echo $queue_paused ? esc_html__( 'متوقف', 'websila-image-compressor' ) : esc_html__( 'آماده', 'websila-image-compressor' ); ?>
-					</span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'زمان‌بندی', 'websila-image-compressor' ); ?></span>
-					<span class="wsic-badge-info">
-						<?php
-						if ( ! empty( $queue_summary['schedule_enabled'] ) ) {
-							printf(
-								/* translators: 1: schedule times, 2: next run */
-								esc_html__( 'ساعت %1$s — بعدی: %2$s', 'websila-image-compressor' ),
-								esc_html( $queue_summary['schedule_time'] ?? '02:00' ),
-								esc_html( ! empty( $queue_summary['next_cron_human'] ) ? $queue_summary['next_cron_human'] : '—' )
-							);
-						} else {
-							esc_html_e( 'غیرفعال', 'websila-image-compressor' );
-						}
-						?>
-					</span>
-				</li>
-			</ul>
-			<p class="wsic-card-footer">
-				<a href="<?php echo esc_url( admin_url( 'admin.php?page=wsic-queue' ) ); ?>"><?php esc_html_e( 'مدیریت صف', 'websila-image-compressor' ); ?></a>
-			</p>
-		</div>
-
-		<div class="wsic-card wsic-batch-card">
-			<h2><?php esc_html_e( 'پردازش تصاویر موجود', 'websila-image-compressor' ); ?></h2>
-			<p class="wsic-description">
+			<p class="wsic-dash-batch-lead">
 				<?php
 				printf(
 					/* translators: %d: number of unprocessed images */
@@ -184,8 +138,8 @@ if ( ! empty( $logs ) ) {
 				<p class="wsic-progress-text" id="wsic-progress-text">0%</p>
 			</div>
 
-			<div class="wsic-batch-actions">
-				<button type="button" class="button button-primary" id="wsic-start-batch" <?php disabled( 0 === $unprocessed ); ?>>
+			<div class="wsic-batch-actions wsic-dash-batch-actions">
+				<button type="button" class="button button-primary button-hero" id="wsic-start-batch" <?php disabled( 0 === $unprocessed ); ?>>
 					<?php esc_html_e( 'شروع پردازش گروهی', 'websila-image-compressor' ); ?>
 				</button>
 				<button type="button" class="button" id="wsic-stop-batch" style="display:none;">
@@ -196,7 +150,7 @@ if ( ! empty( $logs ) ) {
 			<div id="wsic-batch-message" class="wsic-message" style="display:none;"></div>
 
 			<?php if ( ! empty( $queue_summary['enabled'] ) && $unprocessed > 0 ) : ?>
-				<p class="wsic-stat-note">
+				<p class="wsic-dash-note">
 					<?php
 					printf(
 						/* translators: %s: queue page URL */
@@ -209,154 +163,6 @@ if ( ! empty( $logs ) ) {
 					?>
 				</p>
 			<?php endif; ?>
-		</div>
-
-		<div class="wsic-card">
-			<h2><?php esc_html_e( 'پیکربندی فعال', 'websila-image-compressor' ); ?></h2>
-			<ul class="wsic-info-list">
-				<li>
-					<span><?php esc_html_e( 'فرمت جایگزین', 'websila-image-compressor' ); ?></span>
-					<span class="wsic-badge-info"><?php echo esc_html( $alt_label ); ?></span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'سرو فرمت مدرن', 'websila-image-compressor' ); ?></span>
-					<span class="<?php echo ! empty( $settings['serve_modern_format'] ) ? 'wsic-badge-success' : 'wsic-badge-info'; ?>">
-						<?php echo ! empty( $settings['serve_modern_format'] ) ? esc_html__( 'فعال', 'websila-image-compressor' ) : esc_html__( 'غیرفعال', 'websila-image-compressor' ); ?>
-					</span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'Picture Fallback', 'websila-image-compressor' ); ?></span>
-					<span class="<?php echo ! empty( $settings['picture_fallback'] ) ? 'wsic-badge-success' : 'wsic-badge-info'; ?>">
-						<?php echo ! empty( $settings['picture_fallback'] ) ? esc_html__( 'فعال', 'websila-image-compressor' ) : esc_html__( 'غیرفعال', 'websila-image-compressor' ); ?>
-					</span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'Resize', 'websila-image-compressor' ); ?></span>
-					<span class="wsic-badge-info">
-						<?php
-						if ( ! empty( $settings['resize_enabled'] ) ) {
-							printf(
-								/* translators: %d: max width */
-								esc_html__( 'فعال — حداکثر عرض %dpx', 'websila-image-compressor' ),
-								(int) ( $settings['resize_max_width'] ?? 1920 )
-							);
-						} else {
-							esc_html_e( 'غیرفعال', 'websila-image-compressor' );
-						}
-						?>
-					</span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'حذف EXIF', 'websila-image-compressor' ); ?></span>
-					<span class="<?php echo ! empty( $settings['exif_removal_enabled'] ) ? 'wsic-badge-success' : 'wsic-badge-info'; ?>">
-						<?php echo ! empty( $settings['exif_removal_enabled'] ) ? esc_html__( 'فعال', 'websila-image-compressor' ) : esc_html__( 'غیرفعال', 'websila-image-compressor' ); ?>
-					</span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'حذف فایل اصلی', 'websila-image-compressor' ); ?></span>
-					<span class="<?php echo ! empty( $settings['delete_original'] ) ? 'wsic-badge-error' : 'wsic-badge-info'; ?>">
-						<?php echo ! empty( $settings['delete_original'] ) ? esc_html__( 'فعال', 'websila-image-compressor' ) : esc_html__( 'غیرفعال', 'websila-image-compressor' ); ?>
-					</span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'اندازه Batch', 'websila-image-compressor' ); ?></span>
-					<span class="wsic-badge-info"><?php echo esc_html( (int) ( $settings['batch_size'] ?? 10 ) ); ?></span>
-				</li>
-			</ul>
-			<p class="wsic-card-footer">
-				<a href="<?php echo esc_url( admin_url( 'admin.php?page=wsic-settings' ) ); ?>"><?php esc_html_e( 'ویرایش تنظیمات', 'websila-image-compressor' ); ?></a>
-			</p>
-		</div>
-
-		<div class="wsic-card wsic-info-card">
-			<h2><?php esc_html_e( 'وضعیت سرور', 'websila-image-compressor' ); ?></h2>
-			<ul class="wsic-info-list">
-				<li>
-					<span><?php esc_html_e( 'WebP', 'websila-image-compressor' ); ?></span>
-					<span class="<?php echo $processor->supports_webp() ? 'wsic-badge-success' : 'wsic-badge-error'; ?>">
-						<?php echo $processor->supports_webp()
-							? esc_html__( 'پشتیبانی می‌شود', 'websila-image-compressor' )
-							: esc_html__( 'پشتیبانی نمی‌شود', 'websila-image-compressor' ); ?>
-					</span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'AVIF', 'websila-image-compressor' ); ?></span>
-					<span class="<?php echo $processor->supports_avif() ? 'wsic-badge-success' : 'wsic-badge-error'; ?>">
-						<?php echo $processor->supports_avif()
-							? esc_html__( 'پشتیبانی می‌شود', 'websila-image-compressor' )
-							: esc_html__( 'پشتیبانی نمی‌شود', 'websila-image-compressor' ); ?>
-					</span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'Image Editor', 'websila-image-compressor' ); ?></span>
-					<span class="wsic-badge-info">
-						<?php echo esc_html( $processor->get_active_editor_label() ); ?>
-					</span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'تنظیم موتور', 'websila-image-compressor' ); ?></span>
-					<span class="wsic-badge-info">
-						<?php
-						$editor_pref = $settings['image_editor'] ?? 'auto';
-						$editor_labels = array(
-							'auto'    => __( 'خودکار', 'websila-image-compressor' ),
-							'imagick' => 'Imagick',
-							'gd'      => 'GD',
-						);
-						echo esc_html( $editor_labels[ $editor_pref ] ?? $editor_pref );
-						?>
-					</span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'WP-Cron', 'websila-image-compressor' ); ?></span>
-					<span class="<?php echo ! empty( $queue_summary['wp_cron_disabled'] ) ? 'wsic-badge-error' : 'wsic-badge-success'; ?>">
-						<?php
-						echo ! empty( $queue_summary['wp_cron_disabled'] )
-							? esc_html__( 'غیرفعال (DISABLE_WP_CRON)', 'websila-image-compressor' )
-							: esc_html__( 'فعال', 'websila-image-compressor' );
-						?>
-					</span>
-				</li>
-			</ul>
-		</div>
-
-		<div class="wsic-card">
-			<h2><?php esc_html_e( 'لاگ‌ها', 'websila-image-compressor' ); ?></h2>
-			<ul class="wsic-info-list">
-				<li>
-					<span><?php esc_html_e( 'سیستم لاگ', 'websila-image-compressor' ); ?></span>
-					<span class="<?php echo ! empty( $settings['logging_enabled'] ) ? 'wsic-badge-success' : 'wsic-badge-info'; ?>">
-						<?php echo ! empty( $settings['logging_enabled'] ) ? esc_html__( 'فعال', 'websila-image-compressor' ) : esc_html__( 'غیرفعال', 'websila-image-compressor' ); ?>
-					</span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'سطح لاگ', 'websila-image-compressor' ); ?></span>
-					<span class="wsic-badge-info"><?php echo esc_html( strtoupper( (string) ( $settings['log_level'] ?? 'error' ) ) ); ?></span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'فایل‌های لاگ', 'websila-image-compressor' ); ?></span>
-					<span class="wsic-badge-info"><?php echo esc_html( number_format_i18n( $log_count ) ); ?></span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'حجم لاگ امروز', 'websila-image-compressor' ); ?></span>
-					<span class="wsic-badge-info"><?php echo esc_html( WSIC_Statistics::format_bytes( $today_log_size ) ); ?></span>
-				</li>
-				<li>
-					<span><?php esc_html_e( 'نگهداری', 'websila-image-compressor' ); ?></span>
-					<span class="wsic-badge-info">
-						<?php
-						printf(
-							/* translators: %d: retention days */
-							esc_html__( '%d روز', 'websila-image-compressor' ),
-							(int) ( $settings['log_retention_days'] ?? 14 )
-						);
-						?>
-					</span>
-				</li>
-			</ul>
-			<p class="wsic-card-footer">
-				<a href="<?php echo esc_url( admin_url( 'admin.php?page=wsic-logs' ) ); ?>"><?php esc_html_e( 'مشاهده لاگ‌ها', 'websila-image-compressor' ); ?></a>
-			</p>
-		</div>
+		</section>
 	</div>
 </div>

@@ -10,6 +10,7 @@
 defined( 'ABSPATH' ) || exit;
 
 $alt_format = $settings['alt_format'] ?? 'webp';
+$max_file_size_mb = max( 1, (int) round( (int) ( $settings['max_file_size'] ?? 15 * 1024 * 1024 ) / ( 1024 * 1024 ) ) );
 ?>
 <div class="wrap wsic-wrap">
 	<h1><?php esc_html_e( 'تنظیمات Image Compressor', 'websila-image-compressor' ); ?></h1>
@@ -226,8 +227,8 @@ $alt_format = $settings['alt_format'] ?? 'webp';
 					<tr>
 						<th scope="row"><?php esc_html_e( 'حداکثر حجم فایل', 'websila-image-compressor' ); ?></th>
 						<td>
-							<input type="number" name="wsic[max_file_size]" value="<?php echo esc_attr( $settings['max_file_size'] ); ?>" min="1" class="regular-text"> bytes
-							<p class="description"><?php esc_html_e( 'پیش‌فرض: 15728640 (15MB)', 'websila-image-compressor' ); ?></p>
+							<input type="number" name="wsic[max_file_size_mb]" value="<?php echo esc_attr( $max_file_size_mb ); ?>" min="1" max="512" step="1" class="small-text"> MB
+							<p class="description"><?php esc_html_e( 'پیش‌فرض: 15 مگابایت. مقدار در پایگاه‌داده به بایت ذخیره می‌شود.', 'websila-image-compressor' ); ?></p>
 						</td>
 					</tr>
 					<tr>

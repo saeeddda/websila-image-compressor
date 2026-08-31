@@ -116,15 +116,22 @@ class WSIC_Admin {
 		}
 
 		wp_enqueue_style(
-			'wsic-admin',
-			WSIC_PLUGIN_URL . 'admin/css/admin.css',
+			'wsic-vazirmatn',
+			WSIC_PLUGIN_URL . 'assets/fonts/vazirmatn/vazirmatn-font.css',
 			array(),
+			WSIC_VERSION
+		);
+
+		wp_enqueue_style(
+			'wsic-admin',
+			WSIC_PLUGIN_URL . 'assets/css/admin.css',
+			array( 'wsic-vazirmatn' ),
 			WSIC_VERSION
 		);
 
 		wp_enqueue_script(
 			'wsic-admin',
-			WSIC_PLUGIN_URL . 'admin/js/admin.js',
+			WSIC_PLUGIN_URL . 'assets/js/admin.js',
 			array( 'jquery' ),
 			WSIC_VERSION,
 			true
@@ -191,9 +198,6 @@ class WSIC_Admin {
 		$webp_count             = $cleaner->count_attachments_with_format( 'webp' );
 		$avif_count             = $cleaner->count_attachments_with_format( 'avif' );
 		$queue_summary          = WSIC_Queue::instance()->get_summary();
-		$settings               = WSIC_Settings::instance()->get_all();
-		$logs                   = WSIC_Logger::instance()->list_logs();
-		$processor              = new WSIC_Image_Processor();
 
 		include WSIC_PLUGIN_DIR . 'admin/views/dashboard-page.php';
 	}
