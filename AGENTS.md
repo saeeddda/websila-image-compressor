@@ -36,6 +36,6 @@ This is the **mother file** for AI assistants working on **Websila Image Compres
 
 ## Last sync
 
-- **When:** 2026-08-31 15:14
+- **When:** 2026-08-31 15:47
 - **Author:** Saeed Noori
-- **Summary:** Added optional uncompressed backup of main image before compression (prefix/suffix marker in settings).
+- **Summary:** Queue session processing with runtime/item limits, multiple daily schedule times, raised batch cap to 200.

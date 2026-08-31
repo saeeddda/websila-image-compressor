@@ -365,10 +365,15 @@ $alt_format = $settings['alt_format'] ?? 'webp';
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><?php esc_html_e( 'ساعت اجرا', 'websila-image-compressor' ); ?></th>
+						<th scope="row"><?php esc_html_e( 'ساعات اجرا', 'websila-image-compressor' ); ?></th>
 						<td>
-							<input type="time" name="wsic[queue_schedule_time]" value="<?php echo esc_attr( $settings['queue_schedule_time'] ?? '02:00' ); ?>">
-							<p class="description"><?php esc_html_e( 'بر اساس منطقه زمانی وردپرس. پیش‌فرض: 02:00', 'websila-image-compressor' ); ?></p>
+							<?php
+							$schedule_times = isset( $settings['queue_schedule_times'] ) && is_array( $settings['queue_schedule_times'] )
+								? $settings['queue_schedule_times']
+								: array( $settings['queue_schedule_time'] ?? '02:00' );
+							?>
+							<textarea name="wsic[queue_schedule_times_text]" rows="4" class="large-text code"><?php echo esc_textarea( implode( "\n", $schedule_times ) ); ?></textarea>
+							<p class="description"><?php esc_html_e( 'هر ساعت در یک خط (فرمت HH:MM). می‌توانید چند بازه در روز تعریف کنید. مثال: 02:00 و 04:30', 'websila-image-compressor' ); ?></p>
 						</td>
 					</tr>
 					<tr>
@@ -398,10 +403,24 @@ $alt_format = $settings['alt_format'] ?? 'webp';
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><?php esc_html_e( 'تعداد در هر اجرای صف', 'websila-image-compressor' ); ?></th>
+						<th scope="row"><?php esc_html_e( 'تعداد در هر دسته', 'websila-image-compressor' ); ?></th>
 						<td>
-							<input type="number" name="wsic[queue_batch_size]" value="<?php echo esc_attr( $settings['queue_batch_size'] ?? 5 ); ?>" min="1" max="50" class="small-text">
-							<p class="description"><?php esc_html_e( 'چند تصویر در هر tick کرون/پردازش دستی. پیش‌فرض: 5', 'websila-image-compressor' ); ?></p>
+							<input type="number" name="wsic[queue_batch_size]" value="<?php echo esc_attr( $settings['queue_batch_size'] ?? 20 ); ?>" min="1" max="200" class="small-text">
+							<p class="description"><?php esc_html_e( 'چند تصویر در هر دسته داخل یک اجرای صف پردازش شود. پیش‌فرض: 20 (حداکثر 200)', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'حداکثر زمان هر اجرا', 'websila-image-compressor' ); ?></th>
+						<td>
+							<input type="number" name="wsic[queue_max_runtime]" value="<?php echo esc_attr( $settings['queue_max_runtime'] ?? 600 ); ?>" min="0" max="3600" class="small-text"> <?php esc_html_e( 'ثانیه', 'websila-image-compressor' ); ?>
+							<p class="description"><?php esc_html_e( 'در یک اجرا تا این مدت (ثانیه) به‌صورت پیوسته پردازش می‌شود. پیش‌فرض: 600 (۱۰ دقیقه). 0 = بدون محدودیت زمانی.', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'حداکثر تصاویر هر اجرا', 'websila-image-compressor' ); ?></th>
+						<td>
+							<input type="number" name="wsic[queue_max_items_per_run]" value="<?php echo esc_attr( $settings['queue_max_items_per_run'] ?? 500 ); ?>" min="0" max="5000" class="small-text">
+							<p class="description"><?php esc_html_e( 'سقف تعداد تصاویر در یک اجرای صف. پیش‌فرض: 500. 0 = بدون محدودیت تعداد.', 'websila-image-compressor' ); ?></p>
 						</td>
 					</tr>
 					<tr>
@@ -416,8 +435,9 @@ $alt_format = $settings['alt_format'] ?? 'webp';
 						<td>
 							<label>
 								<input type="checkbox" name="wsic[queue_auto_continue]" value="1" <?php checked( ! empty( $settings['queue_auto_continue'] ) ); ?>>
-								<?php esc_html_e( 'پس از شروع زمان‌بندی‌شده، تا خالی شدن صف به‌صورت تکه‌تکه ادامه دهد', 'websila-image-compressor' ); ?>
+								<?php esc_html_e( 'اگر پس از یک اجرا هنوز آیتم باقی مانده، ادامه را با کرون جداگانه زمان‌بندی کن', 'websila-image-compressor' ); ?>
 							</label>
+							<p class="description"><?php esc_html_e( 'معمولاً لازم نیست؛ داخل هر اجرا تا رسیدن به محدودیت زمان/تعداد به‌صورت پیوسته ادامه می‌دهد. این گزینه فقط وقتی سقف هر اجرا پر شد، ادامه را ۳۰ ثانیه بعد دوباره شروع می‌کند.', 'websila-image-compressor' ); ?></p>
 						</td>
 					</tr>
 					<tr>

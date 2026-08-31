@@ -18,6 +18,7 @@ class WSIC_Queue {
 	const CRON_CONTINUE  = 'wsic_process_queue_continue';
 	const DB_VERSION_KEY = 'wsic_queue_db_version';
 	const DB_VERSION     = '1.0';
+	const MAX_BATCH_SIZE = 200;
 
 	/**
 	 * Singleton instance.
@@ -376,7 +377,7 @@ class WSIC_Queue {
 		}
 
 		$table = $this->table_name();
-		$limit = min( 50, max( 1, (int) $limit ) );
+		$limit = min( self::MAX_BATCH_SIZE, max( 1, (int) $limit ) );
 		$now   = current_time( 'mysql' );
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -507,9 +508,10 @@ class WSIC_Queue {
 	 * Process next batch of queue items.
 	 *
 	 * @param int|null $limit Optional override for batch size.
+	 * @param bool     $update_state Whether to persist runtime state after this batch.
 	 * @return array{processed:int,failed:int,remaining:int,paused:bool}
 	 */
-	public function process_batch( $limit = null ) {
+	public function process_batch( $limit = null, $update_state = true ) {
 		if ( $this->is_paused() ) {
 			return array(
 				'processed' => 0,
@@ -520,7 +522,7 @@ class WSIC_Queue {
 		}
 
 		if ( null === $limit ) {
-			$limit = (int) $this->settings->get( 'queue_batch_size', 5 );
+			$limit = (int) $this->settings->get( 'queue_batch_size', 20 );
 		}
 
 		$rows      = $this->claim_batch( $limit );
@@ -535,25 +537,164 @@ class WSIC_Queue {
 			}
 		}
 
-		$this->update_state( array(
-			'last_run'       => time(),
-			'last_processed' => $processed,
-			'last_failed'    => $failed,
-			'last_message'   => sprintf(
-				/* translators: 1: processed count, 2: failed count */
-				__( 'آخرین اجرا: %1$d موفق، %2$d ناموفق', 'websila-image-compressor' ),
-				$processed,
-				$failed
-			),
-		) );
-
 		$remaining = $this->count( 'pending' );
+
+		if ( $update_state ) {
+			$this->update_state( array(
+				'last_run'       => time(),
+				'last_processed' => $processed,
+				'last_failed'    => $failed,
+				'last_message'   => sprintf(
+					/* translators: 1: processed count, 2: failed count */
+					__( 'آخرین اجرا: %1$d موفق، %2$d ناموفق', 'websila-image-compressor' ),
+					$processed,
+					$failed
+				),
+			) );
+		}
 
 		return array(
 			'processed' => $processed,
 			'failed'    => $failed,
 			'remaining' => $remaining,
 			'paused'    => false,
+		);
+	}
+
+	/**
+	 * Process queue in a loop until empty or session limits are reached.
+	 *
+	 * @param bool $respect_limits Apply queue_max_runtime and queue_max_items_per_run.
+	 * @return array{processed:int,failed:int,remaining:int,paused:bool,stopped_reason:string}
+	 */
+	public function process_session( $respect_limits = true ) {
+		if ( $this->is_paused() ) {
+			return array(
+				'processed'      => 0,
+				'failed'         => 0,
+				'remaining'      => $this->count( 'pending' ),
+				'paused'         => true,
+				'stopped_reason' => 'paused',
+			);
+		}
+
+		$max_runtime = $respect_limits ? (int) $this->settings->get( 'queue_max_runtime', 600 ) : 0;
+		$max_items   = $respect_limits ? (int) $this->settings->get( 'queue_max_items_per_run', 500 ) : 0;
+
+		if ( $max_runtime > 0 ) {
+			$time_limit = max( 30, $max_runtime + 30 );
+			if ( function_exists( 'set_time_limit' ) ) {
+				@set_time_limit( $time_limit );
+			}
+			@ini_set( 'max_execution_time', (string) $time_limit );
+		} elseif ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 0 );
+		}
+
+		$started_at      = microtime( true );
+		$total_processed = 0;
+		$total_failed    = 0;
+		$stopped_reason  = 'empty';
+
+		while ( true ) {
+			if ( $this->is_paused() ) {
+				$stopped_reason = 'paused';
+				break;
+			}
+
+			if ( $max_runtime > 0 && ( microtime( true ) - $started_at ) >= $max_runtime ) {
+				$stopped_reason = 'time';
+				break;
+			}
+
+			if ( $max_items > 0 && ( $total_processed + $total_failed ) >= $max_items ) {
+				$stopped_reason = 'items';
+				break;
+			}
+
+			if ( 0 === $this->count( 'pending' ) ) {
+				$stopped_reason = 'empty';
+				break;
+			}
+
+			$batch = $this->process_batch( null, false );
+			$total_processed += $batch['processed'];
+			$total_failed    += $batch['failed'];
+
+			if ( 0 === $batch['processed'] && 0 === $batch['failed'] ) {
+				$stopped_reason = 'stalled';
+				break;
+			}
+		}
+
+		$remaining = $this->count( 'pending' );
+		$message   = $this->format_session_message( $total_processed, $total_failed, $remaining, $stopped_reason );
+
+		$this->update_state( array(
+			'last_run'       => time(),
+			'last_processed' => $total_processed,
+			'last_failed'    => $total_failed,
+			'last_message'   => $message,
+		) );
+
+		return array(
+			'processed'      => $total_processed,
+			'failed'         => $total_failed,
+			'remaining'      => $remaining,
+			'paused'         => 'paused' === $stopped_reason,
+			'stopped_reason' => $stopped_reason,
+		);
+	}
+
+	/**
+	 * Build admin message for a queue session result.
+	 *
+	 * @param int    $processed Processed count.
+	 * @param int    $failed    Failed count.
+	 * @param int    $remaining Remaining pending count.
+	 * @param string $reason    Stop reason.
+	 * @return string
+	 */
+	private function format_session_message( $processed, $failed, $remaining, $reason ) {
+		if ( 'empty' === $reason ) {
+			return sprintf(
+				/* translators: 1: processed count, 2: failed count */
+				__( 'صف خالی شد: %1$d موفق، %2$d ناموفق', 'websila-image-compressor' ),
+				$processed,
+				$failed
+			);
+		}
+
+		if ( 'time' === $reason ) {
+			return sprintf(
+				/* translators: 1: processed, 2: failed, 3: remaining */
+				__( 'محدودیت زمان: %1$d موفق، %2$d ناموفق، %3$d باقی‌مانده', 'websila-image-compressor' ),
+				$processed,
+				$failed,
+				$remaining
+			);
+		}
+
+		if ( 'items' === $reason ) {
+			return sprintf(
+				/* translators: 1: processed, 2: failed, 3: remaining */
+				__( 'محدودیت تعداد: %1$d موفق، %2$d ناموفق، %3$d باقی‌مانده', 'websila-image-compressor' ),
+				$processed,
+				$failed,
+				$remaining
+			);
+		}
+
+		if ( 'paused' === $reason ) {
+			return __( 'صف متوقف شد.', 'websila-image-compressor' );
+		}
+
+		return sprintf(
+			/* translators: 1: processed, 2: failed, 3: remaining */
+			__( 'پردازش متوقف شد: %1$d موفق، %2$d ناموفق، %3$d باقی‌مانده', 'websila-image-compressor' ),
+			$processed,
+			$failed,
+			$remaining
 		);
 	}
 
@@ -576,14 +717,38 @@ class WSIC_Queue {
 			return;
 		}
 
-		$result = $this->process_batch();
+		$result = $this->process_session();
 
 		$auto_continue = (bool) $this->settings->get( 'queue_auto_continue', true );
-		if ( $auto_continue && $result['remaining'] > 0 && ! $this->is_paused() ) {
+		if ( $auto_continue && $result['remaining'] > 0 && ! $this->is_paused()
+			&& in_array( $result['stopped_reason'], array( 'time', 'items', 'stalled' ), true ) ) {
 			if ( ! wp_next_scheduled( self::CRON_CONTINUE ) ) {
 				wp_schedule_single_event( time() + 30, self::CRON_CONTINUE );
 			}
 		}
+	}
+
+	/**
+	 * Configured schedule times (HH:MM).
+	 *
+	 * @return array
+	 */
+	public function get_schedule_times() {
+		$times = $this->settings->get( 'queue_schedule_times' );
+		if ( ! is_array( $times ) || empty( $times ) ) {
+			$fallback = $this->settings->get( 'queue_schedule_time', '02:00' );
+			return array( is_string( $fallback ) ? $fallback : '02:00' );
+		}
+
+		$valid = array();
+		foreach ( $times as $time ) {
+			$time = trim( (string) $time );
+			if ( preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $time ) ) {
+				$valid[] = $time;
+			}
+		}
+
+		return ! empty( $valid ) ? array_values( array_unique( $valid ) ) : array( '02:00' );
 	}
 
 	/**
@@ -608,8 +773,12 @@ class WSIC_Queue {
 	 *
 	 * @return int
 	 */
-	public function next_scheduled_timestamp() {
-		$time = $this->settings->get( 'queue_schedule_time', '02:00' );
+	public function next_scheduled_timestamp( $time = null ) {
+		if ( null === $time ) {
+			$times = $this->get_schedule_times();
+			$time  = $times[0];
+		}
+
 		if ( ! preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $time, $m ) ) {
 			$time = '02:00';
 			$m    = array( '02:00', '02', '00' );
@@ -647,8 +816,10 @@ class WSIC_Queue {
 			return;
 		}
 
-		$timestamp = $this->next_scheduled_timestamp();
-		wp_schedule_event( $timestamp, 'daily', self::CRON_HOOK );
+		foreach ( $this->get_schedule_times() as $time ) {
+			$timestamp = $this->next_scheduled_timestamp( $time );
+			wp_schedule_event( $timestamp, 'daily', self::CRON_HOOK );
+		}
 	}
 
 	/**
@@ -837,13 +1008,17 @@ class WSIC_Queue {
 		$state    = $this->get_state();
 		$next     = $this->get_next_cron_time();
 		$settings = $this->settings->get_all();
+		$times    = $this->get_schedule_times();
 
 		return array(
 			'enabled'           => $this->is_enabled(),
 			'schedule_enabled'  => ! empty( $settings['queue_schedule_enabled'] ),
-			'schedule_time'     => $settings['queue_schedule_time'] ?? '02:00',
+			'schedule_time'     => implode( ', ', $times ),
+			'schedule_times'    => $times,
 			'schedule_days'     => $settings['queue_schedule_days'] ?? array( 0, 1, 2, 3, 4, 5, 6 ),
-			'batch_size'        => (int) ( $settings['queue_batch_size'] ?? 5 ),
+			'batch_size'        => (int) ( $settings['queue_batch_size'] ?? 20 ),
+			'max_runtime'       => (int) ( $settings['queue_max_runtime'] ?? 600 ),
+			'max_items_per_run' => (int) ( $settings['queue_max_items_per_run'] ?? 500 ),
 			'max_retries'       => (int) ( $settings['queue_max_retries'] ?? 3 ),
 			'auto_continue'     => ! empty( $settings['queue_auto_continue'] ),
 			'paused'            => $this->is_paused(),
@@ -884,17 +1059,16 @@ class WSIC_Queue {
 	public function ajax_process() {
 		$this->assert_ajax();
 
-		$result = $this->process_batch();
+		$result = $this->process_session();
 		wp_send_json_success( array_merge( $result, array(
 			'summary' => $this->get_summary(),
 			'message' => $result['paused']
 				? __( 'صف متوقف است.', 'websila-image-compressor' )
-				: sprintf(
-					/* translators: 1: processed, 2: failed, 3: remaining */
-					__( '%1$d پردازش شد، %2$d ناموفق، %3$d باقی‌مانده.', 'websila-image-compressor' ),
+				: $this->format_session_message(
 					$result['processed'],
 					$result['failed'],
-					$result['remaining']
+					$result['remaining'],
+					$result['stopped_reason']
 				),
 		) ) );
 	}

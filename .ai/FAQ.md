@@ -54,6 +54,8 @@ Dashboard batch · Queue “enqueue unprocessed” · Media metabox · List bulk
 
 Defers compression after upload. Enable under Settings → Queue; manage under **Processing Queue**. Media column shows “queued”. Uses WP-Cron and site timezone. If `DISABLE_WP_CRON` is set, real system cron must hit `wp-cron.php`.
 
+Each scheduled run processes images in a **loop** until the queue is empty or session limits are reached (`queue_max_runtime` seconds, `queue_max_items_per_run` images). Multiple daily start times are supported. Optional **auto-continue** schedules another cron tick if limits were hit but items remain.
+
 ## WooCommerce / Woodmart thumbnails?
 
 **Yes** — any size in `$metadata['sizes']` is processed on `wp_generate_attachment_metadata`.

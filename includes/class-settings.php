@@ -73,8 +73,11 @@ class WSIC_Settings {
 			'queue_enabled'          => false,
 			'queue_schedule_enabled' => false,
 			'queue_schedule_time'    => '02:00',
+			'queue_schedule_times'   => array( '02:00' ),
 			'queue_schedule_days'    => array( 0, 1, 2, 3, 4, 5, 6 ),
-			'queue_batch_size'       => 5,
+			'queue_batch_size'       => 20,
+			'queue_max_runtime'      => 600,
+			'queue_max_items_per_run' => 500,
 			'queue_max_retries'      => 3,
 			'queue_auto_continue'    => true,
 		);
@@ -93,6 +96,7 @@ class WSIC_Settings {
 				self::get_defaults()
 			);
 			$this->settings = $this->migrate_legacy_format_flags( $this->settings, is_array( $stored ) ? $stored : array() );
+			$this->settings = $this->migrate_schedule_times( $this->settings, is_array( $stored ) ? $stored : array() );
 		}
 		return $this->settings;
 	}
@@ -124,6 +128,27 @@ class WSIC_Settings {
 			$settings['alt_format'] = 'none';
 		}
 
+		return $settings;
+	}
+
+	/**
+	 * Migrate single queue_schedule_time to queue_schedule_times array.
+	 *
+	 * @param array $settings Merged settings.
+	 * @param array $stored   Raw stored option.
+	 * @return array
+	 */
+	private function migrate_schedule_times( array $settings, array $stored ) {
+		if ( isset( $stored['queue_schedule_times'] ) && is_array( $stored['queue_schedule_times'] ) ) {
+			return $settings;
+		}
+
+		$time = $settings['queue_schedule_time'] ?? '02:00';
+		if ( ! preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $time ) ) {
+			$time = '02:00';
+		}
+
+		$settings['queue_schedule_times'] = array( $time );
 		return $settings;
 	}
 
@@ -225,11 +250,31 @@ class WSIC_Settings {
 		$output['queue_enabled']          = ! empty( $input['queue_enabled'] );
 		$output['queue_schedule_enabled'] = ! empty( $input['queue_schedule_enabled'] );
 
-		$schedule_time = sanitize_text_field( $input['queue_schedule_time'] ?? '02:00' );
-		if ( ! preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $schedule_time ) ) {
-			$schedule_time = '02:00';
+		$schedule_times = array();
+		$raw_times      = $input['queue_schedule_times_text'] ?? '';
+		if ( is_string( $raw_times ) && '' !== trim( $raw_times ) ) {
+			foreach ( preg_split( '/[\r\n,]+/', $raw_times ) as $line ) {
+				$line = trim( $line );
+				if ( preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $line ) ) {
+					$schedule_times[] = $line;
+				}
+			}
+		} elseif ( isset( $input['queue_schedule_times'] ) && is_array( $input['queue_schedule_times'] ) ) {
+			foreach ( $input['queue_schedule_times'] as $line ) {
+				$line = trim( sanitize_text_field( $line ) );
+				if ( preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $line ) ) {
+					$schedule_times[] = $line;
+				}
+			}
 		}
-		$output['queue_schedule_time'] = $schedule_time;
+
+		$schedule_times = array_values( array_unique( $schedule_times ) );
+		if ( empty( $schedule_times ) ) {
+			$schedule_times = array( '02:00' );
+		}
+
+		$output['queue_schedule_times'] = $schedule_times;
+		$output['queue_schedule_time']  = $schedule_times[0];
 
 		$days = array();
 		if ( isset( $input['queue_schedule_days'] ) && is_array( $input['queue_schedule_days'] ) ) {
@@ -243,9 +288,11 @@ class WSIC_Settings {
 		}
 		$output['queue_schedule_days'] = ! empty( $days ) ? $days : array( 0, 1, 2, 3, 4, 5, 6 );
 
-		$output['queue_batch_size']    = min( 50, max( 1, absint( $input['queue_batch_size'] ?? 5 ) ) );
-		$output['queue_max_retries']   = min( 10, max( 1, absint( $input['queue_max_retries'] ?? 3 ) ) );
-		$output['queue_auto_continue'] = ! empty( $input['queue_auto_continue'] );
+		$output['queue_batch_size']        = min( 200, max( 1, absint( $input['queue_batch_size'] ?? 20 ) ) );
+		$output['queue_max_runtime']       = min( 3600, max( 0, absint( $input['queue_max_runtime'] ?? 600 ) ) );
+		$output['queue_max_items_per_run'] = min( 5000, max( 0, absint( $input['queue_max_items_per_run'] ?? 500 ) ) );
+		$output['queue_max_retries']       = min( 10, max( 1, absint( $input['queue_max_retries'] ?? 3 ) ) );
+		$output['queue_auto_continue']     = ! empty( $input['queue_auto_continue'] );
 
 		return $output;
 	}

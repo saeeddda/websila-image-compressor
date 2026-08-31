@@ -64,6 +64,13 @@ Format for every entry:
 
 ---
 
+## 2026-08-31 15:47 — Queue session limits and multi-schedule
+
+- **Author:** Saeed Noori
+- **Type:** feature
+- **Summary:** Queue cron/manual runs now loop batches in one PHP request until the queue is empty or `queue_max_runtime` / `queue_max_items_per_run` is hit. Added multiple daily schedule times, raised queue batch cap to 200, and updated admin settings/queue UI.
+- **Files:** `includes/class-queue.php`, `includes/class-settings.php`, `admin/views/settings-page.php`, `admin/views/queue-page.php`, `admin/views/dashboard-page.php`
+
 ## 2026-08-31 15:14 — Original image backup before compression
 
 - **Author:** Saeed Noori

@@ -148,7 +148,7 @@ if ( ! empty( $logs ) ) {
 						<?php
 						if ( ! empty( $queue_summary['schedule_enabled'] ) ) {
 							printf(
-								/* translators: 1: time, 2: next run */
+								/* translators: 1: schedule times, 2: next run */
 								esc_html__( 'ساعت %1$s — بعدی: %2$s', 'websila-image-compressor' ),
 								esc_html( $queue_summary['schedule_time'] ?? '02:00' ),
 								esc_html( ! empty( $queue_summary['next_cron_human'] ) ? $queue_summary['next_cron_human'] : '—' )

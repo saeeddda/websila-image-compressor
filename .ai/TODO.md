@@ -20,6 +20,7 @@ description: >-
 - [x] Format cleaner (delete WebP / AVIF separately)
 - [x] Project AI knowledge base (`.ai/` + root `AGENTS.md`)
 - [x] Optional uncompressed backup of main image before compression (prefix/suffix marker)
+- [x] Queue session limits (max runtime, max items per run, multiple schedule times)
 
 ## Planned
 

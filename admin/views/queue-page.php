@@ -87,8 +87,8 @@ foreach ( (array) $schedule_days as $d ) {
 						<?php
 						if ( ! empty( $summary['schedule_enabled'] ) ) {
 							printf(
-								/* translators: 1: time, 2: next run */
-								esc_html__( 'روزانه ساعت %1$s — بعدی: %2$s', 'websila-image-compressor' ),
+								/* translators: 1: schedule times, 2: next run */
+								esc_html__( 'ساعت‌های %1$s — بعدی: %2$s', 'websila-image-compressor' ),
 								esc_html( $summary['schedule_time'] ?? '02:00' ),
 								esc_html( $summary['next_cron_human'] ?: '—' )
 							);
@@ -104,6 +104,27 @@ foreach ( (array) $schedule_days as $d ) {
 					<span class="wsic-badge-info"><?php echo esc_html( implode( '، ', $day_labels ) ); ?></span>
 				</li>
 				<?php endif; ?>
+				<li>
+					<span><?php esc_html_e( 'محدودیت هر اجرا', 'websila-image-compressor' ); ?></span>
+					<span class="wsic-badge-info">
+						<?php
+						$runtime = (int) ( $summary['max_runtime'] ?? 600 );
+						$items   = (int) ( $summary['max_items_per_run'] ?? 500 );
+						$batch   = (int) ( $summary['batch_size'] ?? 20 );
+						printf(
+							/* translators: 1: batch size, 2: max seconds, 3: max items */
+							esc_html__( 'دسته %1$d — حداکثر %2$s / %3$s تصویر', 'websila-image-compressor' ),
+							$batch,
+							$runtime > 0 ? sprintf(
+								/* translators: %d: seconds */
+								__( '%d ثانیه', 'websila-image-compressor' ),
+								$runtime
+							) : __( 'بدون محدودیت زمان', 'websila-image-compressor' ),
+							$items > 0 ? number_format_i18n( $items ) : __( 'بدون محدودیت', 'websila-image-compressor' )
+						);
+						?>
+					</span>
+				</li>
 				<li>
 					<span><?php esc_html_e( 'آخرین پیام', 'websila-image-compressor' ); ?></span>
 					<span id="wsic-q-last-message"><?php echo esc_html( $summary['state']['last_message'] ?? '—' ); ?></span>
