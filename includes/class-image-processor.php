@@ -42,9 +42,10 @@ class WSIC_Image_Processor {
 	 *
 	 * @param string $file_path Absolute path to the image.
 	 * @param int    $original_size Original file size before processing.
+	 * @param bool   $backup_main Whether to create an uncompressed backup (main file only).
 	 * @return array|WP_Error Processing result with paths, sizes, and errors.
 	 */
-	public function process( $file_path, $original_size = 0 ) {
+	public function process( $file_path, $original_size = 0, $backup_main = false ) {
 		$errors    = array();
 		$generated = array(
 			'original' => $file_path,
@@ -61,6 +62,13 @@ class WSIC_Image_Processor {
 
 		if ( 0 === $original_size ) {
 			$original_size = (int) filesize( $file_path );
+		}
+
+		if ( $backup_main ) {
+			$backup_path = $this->maybe_create_backup( $file_path );
+			if ( $backup_path ) {
+				$generated['backup'] = $backup_path;
+			}
 		}
 
 		try {
@@ -764,12 +772,82 @@ class WSIC_Image_Processor {
 	 */
 	private function calculate_total_size( array $paths ) {
 		$total = 0;
-		foreach ( $paths as $path ) {
+		foreach ( $paths as $key => $path ) {
+			if ( 'backup' === $key ) {
+				continue;
+			}
 			if ( file_exists( $path ) ) {
 				$total += filesize( $path );
 			}
 		}
 		return $total;
+	}
+
+	/**
+	 * Copy the main file to a backup path before compression (if enabled).
+	 *
+	 * Existing backups are never overwritten so the true original is preserved on re-process.
+	 *
+	 * @param string $file_path Source file path.
+	 * @return string|false Backup path or false on failure / disabled.
+	 */
+	private function maybe_create_backup( $file_path ) {
+		if ( ! $this->settings->get( 'backup_original_enabled', false ) ) {
+			return false;
+		}
+
+		$backup_path = $this->get_backup_path( $file_path );
+		if ( ! $backup_path ) {
+			return false;
+		}
+
+		if ( file_exists( $backup_path ) ) {
+			return $backup_path;
+		}
+
+		if ( ! copy( $file_path, $backup_path ) ) {
+			$this->logger->warning(
+				'Backup failed',
+				'Could not copy original file before compression',
+				array(
+					'file'   => $file_path,
+					'backup' => $backup_path,
+					'step'   => 'backup',
+				)
+			);
+			return false;
+		}
+
+		return $backup_path;
+	}
+
+	/**
+	 * Build backup file path from settings (prefix or suffix marker).
+	 *
+	 * @param string $file_path Source file path.
+	 * @return string|false
+	 */
+	private function get_backup_path( $file_path ) {
+		$marker   = (string) $this->settings->get( 'backup_marker', '-original' );
+		$position = (string) $this->settings->get( 'backup_position', 'suffix' );
+
+		if ( '' === $marker ) {
+			return false;
+		}
+
+		$dir      = dirname( $file_path );
+		$filename = basename( $file_path );
+		$info     = pathinfo( $filename );
+		$name     = $info['filename'] ?? $filename;
+		$ext      = isset( $info['extension'] ) ? '.' . $info['extension'] : '';
+
+		if ( 'prefix' === $position ) {
+			$backup_name = $marker . $name . $ext;
+		} else {
+			$backup_name = $name . $marker . $ext;
+		}
+
+		return trailingslashit( $dir ) . $backup_name;
 	}
 
 	/**

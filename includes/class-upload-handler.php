@@ -180,7 +180,7 @@ class WSIC_Upload_Handler {
 		$this->pre_process_size = file_exists( $file_path ) ? (int) filesize( $file_path ) : 0;
 
 		try {
-			$result = $this->processor->process( $file_path, $this->pre_process_size );
+			$result = $this->processor->process( $file_path, $this->pre_process_size, true );
 		} catch ( Exception $e ) {
 			$this->logger->exception( $e, 'Upload processing exception', array( 'file' => $file_path, 'step' => 'upload' ) );
 			$this->statistics->record_failure();
@@ -359,7 +359,7 @@ class WSIC_Upload_Handler {
 			if ( ! empty( $existing ) && is_array( $existing ) ) {
 				$paths = $existing;
 			} elseif ( file_exists( $main_file ) ) {
-				$processor_result = $this->processor->process( $main_file );
+				$processor_result = $this->processor->process( $main_file, 0, true );
 				if ( is_wp_error( $processor_result ) ) {
 					$this->statistics->record_failure();
 					$this->logger->wp_error( $processor_result, 'Main file reprocess failed', array(

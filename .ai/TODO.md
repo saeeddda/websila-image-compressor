@@ -19,6 +19,7 @@ description: >-
 - [x] Expanded dashboard (library, queue, config, server, logs)
 - [x] Format cleaner (delete WebP / AVIF separately)
 - [x] Project AI knowledge base (`.ai/` + root `AGENTS.md`)
+- [x] Optional uncompressed backup of main image before compression (prefix/suffix marker)
 
 ## Planned
 

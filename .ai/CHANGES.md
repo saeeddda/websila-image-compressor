@@ -64,6 +64,13 @@ Format for every entry:
 
 ---
 
+## 2026-08-31 15:14 — Original image backup before compression
+
+- **Author:** Saeed Noori
+- **Type:** feature
+- **Summary:** Added settings to keep an uncompressed copy of the main upload before the compression pipeline runs. Backup filename uses a configurable prefix or suffix marker (default `-original`); existing backups are not overwritten on re-process.
+- **Files:** `includes/class-settings.php`, `includes/class-image-processor.php`, `includes/class-upload-handler.php`, `includes/class-batch-optimizer.php`, `admin/views/settings-page.php`
+
 ## Historical note
 
 Earlier narrative development notes lived in `docs/DEVELOPMENT-LOG.md` (Persian). That content is summarized above; keep **this file** as the canonical changelog going forward.

@@ -57,6 +57,9 @@ class WSIC_Settings {
 			'serve_modern_format'  => false,
 			'picture_fallback'     => true,
 			'exif_removal_enabled' => true,
+			'backup_original_enabled' => false,
+			'backup_marker'           => '-original',
+			'backup_position'         => 'suffix',
 			'delete_original'      => false,
 			'max_file_size'        => 15 * 1024 * 1024,
 			'max_width'            => 5000,
@@ -195,6 +198,15 @@ class WSIC_Settings {
 		$output['serve_modern_format']  = ! empty( $input['serve_modern_format'] );
 		$output['picture_fallback']     = ! empty( $input['picture_fallback'] );
 		$output['exif_removal_enabled'] = ! empty( $input['exif_removal_enabled'] );
+		$output['backup_original_enabled'] = ! empty( $input['backup_original_enabled'] );
+
+		$marker = sanitize_text_field( $input['backup_marker'] ?? '-original' );
+		$marker = preg_replace( '/[^a-zA-Z0-9._-]/', '', $marker );
+		$output['backup_marker'] = '' !== $marker ? $marker : '-original';
+
+		$position = sanitize_key( $input['backup_position'] ?? 'suffix' );
+		$output['backup_position'] = in_array( $position, array( 'prefix', 'suffix' ), true ) ? $position : 'suffix';
+
 		$output['delete_original']      = ! empty( $input['delete_original'] );
 		$output['max_file_size']        = absint( $input['max_file_size'] ?? 15 * 1024 * 1024 );
 		$output['max_width']            = absint( $input['max_width'] ?? 5000 );

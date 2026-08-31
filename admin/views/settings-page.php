@@ -176,6 +176,38 @@ $alt_format = $settings['alt_format'] ?? 'webp';
 				<h2><?php esc_html_e( 'مدیریت فایل اصلی', 'websila-image-compressor' ); ?></h2>
 				<table class="form-table">
 					<tr>
+						<th scope="row"><?php esc_html_e( 'نسخه پشتیبان', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="wsic[backup_original_enabled]" value="1" <?php checked( $settings['backup_original_enabled'] ); ?>>
+								<?php esc_html_e( 'نگهداری نسخه فشرده‌نشده تصویر اصلی قبل از پردازش', 'websila-image-compressor' ); ?>
+							</label>
+							<p class="description"><?php esc_html_e( 'یک کپی از فایل اصلی در همان پوشه ذخیره می‌شود؛ فایل اصلی فشرده می‌شود و در کتابخانه رسانه استفاده می‌شود.', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'پیشوند / پسوند پشتیبان', 'websila-image-compressor' ); ?></th>
+						<td>
+							<input type="text" name="wsic[backup_marker]" value="<?php echo esc_attr( $settings['backup_marker'] ); ?>" class="regular-text" placeholder="-original">
+							<p class="description"><?php esc_html_e( 'مثال: با پسوند «-original» فایل photo.jpg به photo-original.jpg تبدیل می‌شود.', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'موقعیت در نام فایل', 'websila-image-compressor' ); ?></th>
+						<td>
+							<label>
+								<input type="radio" name="wsic[backup_position]" value="suffix" <?php checked( $settings['backup_position'], 'suffix' ); ?>>
+								<?php esc_html_e( 'پسوند (قبل از پسوند فایل)', 'websila-image-compressor' ); ?>
+							</label>
+							<br>
+							<label>
+								<input type="radio" name="wsic[backup_position]" value="prefix" <?php checked( $settings['backup_position'], 'prefix' ); ?>>
+								<?php esc_html_e( 'پیشوند (ابتدای نام فایل)', 'websila-image-compressor' ); ?>
+							</label>
+							<p class="description"><?php esc_html_e( 'مثال پیشوند: original-photo.jpg', 'websila-image-compressor' ); ?></p>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row"><?php esc_html_e( 'حذف فایل اصلی', 'websila-image-compressor' ); ?></th>
 						<td>
 							<label>

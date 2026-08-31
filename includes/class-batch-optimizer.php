@@ -263,7 +263,7 @@ class WSIC_Batch_Optimizer {
 		}
 
 		$original_size = filesize( $file_path );
-		$result        = $this->processor->process( $file_path, $original_size );
+		$result        = $this->processor->process( $file_path, $original_size, true );
 
 		if ( is_wp_error( $result ) ) {
 			$this->statistics->record_failure();

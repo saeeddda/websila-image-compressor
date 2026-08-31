@@ -36,6 +36,6 @@ This is the **mother file** for AI assistants working on **Websila Image Compres
 
 ## Last sync
 
-- **When:** 2026-07-25 12:31
+- **When:** 2026-08-31 15:14
 - **Author:** Saeed Noori
-- **Summary:** Created `.ai/` English skill docs, migrated former `docs/` content, added this mother file, linked from `README.md`, removed `docs/`.
+- **Summary:** Added optional uncompressed backup of main image before compression (prefix/suffix marker in settings).
