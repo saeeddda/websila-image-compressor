@@ -542,10 +542,10 @@ class WSIC_Upload_Handler {
 	 * Replace attachment original with generated WebP/AVIF when delete_original is on.
 	 *
 	 * @param int   $attachment_id Attachment ID.
-	 * @param array $result        Processor result.
+	 * @param array $result        Processor result (sidecar key is removed if the alt file becomes the original).
 	 * @return bool True if the attached file changed.
 	 */
-	public function replace_attachment_with_alt_format( $attachment_id, array $result ) {
+	public function replace_attachment_with_alt_format( $attachment_id, array &$result ) {
 		$alt = $this->settings->get( 'alt_format', 'webp' );
 		$key = in_array( $alt, array( 'webp', 'avif' ), true ) ? $alt : '';
 
@@ -561,6 +561,11 @@ class WSIC_Upload_Handler {
 
 		if ( $original && $original !== $modern && file_exists( $original ) ) {
 			wp_delete_file( $original );
+		}
+
+		if ( $changed ) {
+			$result['paths']['original'] = $modern;
+			unset( $result['paths'][ $key ] );
 		}
 
 		return $changed;
@@ -590,6 +595,7 @@ class WSIC_Upload_Handler {
 		$mime = 'avif' === $key ? 'image/avif' : 'image/webp';
 		$this->retarget_upload( $upload, $modern, $mime );
 		$result['paths']['original'] = $modern;
+		unset( $result['paths'][ $key ] );
 
 		if ( $original && $original !== $modern && file_exists( $original ) ) {
 			wp_delete_file( $original );

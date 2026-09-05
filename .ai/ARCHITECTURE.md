@@ -95,3 +95,6 @@ websila-image-compressor/
 5. PNG→JPEG conversion must update the upload array or attachment path/mime; never leave WordPress pointing at a deleted `.png`.
 6. Image editor preference is applied inside `get_image_editor()`, not via a global `wp_image_editors` filter.
 7. Uninstall removes options/table/cron/meta — **not** image files on disk.
+8. Format cleaner must never delete the attached file or registered thumbnail files — only true sidecars.
+9. Each queue schedule time is a distinct WP-Cron event (`args` = `array( $time )`).
+10. Thumbnails skip watermark; the original is already watermarked when that step is enabled.

@@ -58,7 +58,7 @@ class WSIC_Background_Processor {
 		$this->logger   = WSIC_Logger::instance();
 
 		add_action( self::ACTION_HOOK, array( $this, 'run_action' ), 10, 3 );
-		add_action( self::CRON_HOOK, array( $this, 'run_cron' ), 10, 2 );
+		add_action( self::CRON_HOOK, array( $this, 'run_cron' ), 10, 3 );
 	}
 
 	/**
@@ -125,7 +125,11 @@ class WSIC_Background_Processor {
 			return true;
 		}
 
-		wp_schedule_single_event( time() + 5, self::CRON_HOOK, array( $attachment_id, $queue_row_id ) );
+		wp_schedule_single_event(
+			time() + 5,
+			self::CRON_HOOK,
+			array( $attachment_id, absint( $queue_row_id ), sanitize_key( $context ) )
+		);
 		return true;
 	}
 
@@ -160,11 +164,17 @@ class WSIC_Background_Processor {
 	/**
 	 * WP-Cron fallback callback.
 	 *
-	 * @param int $attachment_id Attachment ID.
-	 * @param int $queue_row_id  Queue row ID.
+	 * @param int    $attachment_id Attachment ID.
+	 * @param int    $queue_row_id  Queue row ID.
+	 * @param string $context       queue|batch|upload|regen_thumbs.
 	 */
-	public function run_cron( $attachment_id, $queue_row_id = 0 ) {
-		$this->process( absint( $attachment_id ), absint( $queue_row_id ), 'queue' );
+	public function run_cron( $attachment_id, $queue_row_id = 0, $context = 'queue' ) {
+		$context = sanitize_key( $context );
+		if ( ! $context ) {
+			$context = 'queue';
+		}
+
+		$this->process( absint( $attachment_id ), absint( $queue_row_id ), $context );
 	}
 
 	/**

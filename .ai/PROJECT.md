@@ -13,7 +13,7 @@ WordPress plugin that optimizes images **before** they enter the Media Library: 
 
 **Developer:** [Websila](https://websila.ir)  
 **License:** GPL-2.0-or-later  
-**Version:** 1.0.0  
+**Version:** 2.0.1  
 **Text domain:** `websila-image-compressor`  
 **Class/const prefix:** `WSIC_` / `wsic_`
 

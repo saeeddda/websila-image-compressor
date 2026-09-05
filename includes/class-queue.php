@@ -76,7 +76,7 @@ class WSIC_Queue {
 		$this->logger   = WSIC_Logger::instance();
 
 		add_action( 'init', array( $this, 'maybe_upgrade_db' ) );
-		add_action( self::CRON_HOOK, array( $this, 'cron_process' ) );
+		add_action( self::CRON_HOOK, array( $this, 'cron_process' ), 10, 1 );
 		add_action( self::CRON_CONTINUE, array( $this, 'cron_process' ) );
 
 		add_action( 'wp_ajax_wsic_queue_status', array( $this, 'ajax_status' ) );
@@ -138,6 +138,31 @@ class WSIC_Queue {
 	public function maybe_upgrade_db() {
 		if ( get_option( self::DB_VERSION_KEY ) !== self::DB_VERSION ) {
 			$this->create_table();
+		}
+
+		$this->maybe_migrate_cron_args();
+	}
+
+	/**
+	 * Register each schedule time as its own WP-Cron event (unique args).
+	 *
+	 * WordPress will not store two events with the same hook and empty args.
+	 */
+	private function maybe_migrate_cron_args() {
+		if ( ! $this->settings->get( 'queue_schedule_enabled', false ) ) {
+			return;
+		}
+
+		if ( wp_next_scheduled( self::CRON_HOOK ) ) {
+			$this->reschedule_cron();
+			return;
+		}
+
+		foreach ( $this->get_schedule_times() as $time ) {
+			if ( ! wp_next_scheduled( self::CRON_HOOK, array( $time ) ) ) {
+				$this->reschedule_cron();
+				return;
+			}
 		}
 	}
 
@@ -842,8 +867,11 @@ class WSIC_Queue {
 
 	/**
 	 * Cron callback.
+	 *
+	 * @param string $scheduled_time Optional HH:MM from a unique daily event.
 	 */
-	public function cron_process() {
+	public function cron_process( $scheduled_time = '' ) {
+		unset( $scheduled_time );
 		if ( $this->is_paused() ) {
 			return;
 		}
@@ -960,7 +988,7 @@ class WSIC_Queue {
 
 		foreach ( $this->get_schedule_times() as $time ) {
 			$timestamp = $this->next_scheduled_timestamp( $time );
-			wp_schedule_event( $timestamp, 'daily', self::CRON_HOOK );
+			wp_schedule_event( $timestamp, 'daily', self::CRON_HOOK, array( $time ) );
 		}
 	}
 
@@ -968,17 +996,8 @@ class WSIC_Queue {
 	 * Clear scheduled cron events.
 	 */
 	public function unschedule_cron() {
-		$timestamp = wp_next_scheduled( self::CRON_HOOK );
-		while ( $timestamp ) {
-			wp_unschedule_event( $timestamp, self::CRON_HOOK );
-			$timestamp = wp_next_scheduled( self::CRON_HOOK );
-		}
-
-		$continue = wp_next_scheduled( self::CRON_CONTINUE );
-		while ( $continue ) {
-			wp_unschedule_event( $continue, self::CRON_CONTINUE );
-			$continue = wp_next_scheduled( self::CRON_CONTINUE );
-		}
+		wp_unschedule_hook( self::CRON_HOOK );
+		wp_unschedule_hook( self::CRON_CONTINUE );
 	}
 
 	/**
@@ -987,7 +1006,23 @@ class WSIC_Queue {
 	 * @return int|false
 	 */
 	public function get_next_cron_time() {
-		return wp_next_scheduled( self::CRON_HOOK );
+		$next = false;
+
+		foreach ( $this->get_schedule_times() as $time ) {
+			$timestamp = wp_next_scheduled( self::CRON_HOOK, array( $time ) );
+			if ( $timestamp && ( false === $next || $timestamp < $next ) ) {
+				$next = (int) $timestamp;
+			}
+		}
+
+		if ( false === $next ) {
+			$legacy = wp_next_scheduled( self::CRON_HOOK );
+			if ( $legacy ) {
+				$next = (int) $legacy;
+			}
+		}
+
+		return $next;
 	}
 
 	/**

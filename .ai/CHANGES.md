@@ -20,6 +20,20 @@ Format for every entry:
 
 ---
 
+## 2026-09-05 17:10 — Fix remaining cleanup, cron, watermark, and batch bugs (2.0.1)
+
+- **Author:** Saeed Noori
+- **Type:** fix
+- **Summary:** Format cleaner no longer deletes the attached file or registered thumbnails; each queue schedule time is a distinct WP-Cron event; thumbnails skip a second watermark; WP-Cron background fallback preserves `regen_thumbs`; batch/queue can resize oversized library images. Plugin version set to 2.0.1.
+- **Files:** `includes/class-format-cleaner.php`, `includes/class-queue.php`, `includes/class-image-processor.php`, `includes/class-background-processor.php`, `includes/class-validator.php`, `includes/class-upload-handler.php`, `websila-image-compressor.php`
+
+## 2026-09-05 16:20 — Post-fix audit and TODO-only future items
+
+- **Author:** Saeed Noori
+- **Type:** docs
+- **Summary:** Re-audited the plugin after the pipeline fixes. Default JPEG/PNG upload, compression, WebP sidecar, batch, queue, and Media Library paths are usable. Future development ideas were recorded only in TODO.md, not as review findings.
+- **Files:** `.ai/TODO.md`, `AGENTS.md`, `.ai/CHANGES.md`
+
 ## 2026-09-05 14:10 — Fix hidden pipeline, queue, and media bugs
 
 - **Author:** Saeed Noori

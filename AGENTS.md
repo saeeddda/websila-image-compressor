@@ -36,6 +36,6 @@ This is the **mother file** for AI assistants working on **Websila Image Compres
 
 ## Last sync
 
-- **When:** 2026-09-05 14:10
+- **When:** 2026-09-05 17:10
 - **Author:** Saeed Noori
-- **Summary:** Fixed hidden pipeline/queue bugs: PNG→JPEG and delete-original now retarget attachments, Action Scheduler actually runs, watermark composites via GD/Imagick, auto thumbnail regen no longer no-ops, plus sideload, EXIF double-encode, duplicates, stale queue rows, logs, and uninstall leftovers.
+- **Summary:** v2.0.1 — format cleaner never deletes attached/size files; unique WP-Cron args per queue time; thumbnails skip watermark; WP-Cron fallback keeps regen_thumbs context; batch/queue process oversized library images.

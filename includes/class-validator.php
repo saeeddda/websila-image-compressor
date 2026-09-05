@@ -186,11 +186,24 @@ class WSIC_Validator {
 	/**
 	 * Check if a file is a processable image.
 	 *
+	 * Upload size/dimension limits are not applied so existing oversized library
+	 * files can still be resized and compressed in batch/queue.
+	 *
 	 * @param string $file_path File path.
 	 * @return bool
 	 */
 	public function is_processable( $file_path ) {
-		$result = $this->validate_file( $file_path, basename( $file_path ) );
-		return true === $result;
+		if ( ! $file_path || ! file_exists( $file_path ) ) {
+			return false;
+		}
+
+		$filename = basename( $file_path );
+		$filetype = wp_check_filetype_and_ext( $file_path, $filename );
+
+		if ( empty( $filetype['type'] ) || ! in_array( $filetype['type'], self::ALLOWED_MIMES, true ) ) {
+			return false;
+		}
+
+		return $this->is_valid_image( $file_path );
 	}
 }

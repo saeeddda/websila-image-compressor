@@ -40,13 +40,13 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 ### `WSIC_Validator`
 
 - Upload + path validation: MIME, allowed formats, size, dimensions.
-- `is_processable()` for batch/queue skip of GIF/SVG/etc.
+- `is_processable()` for batch/queue: MIME + valid image only (not upload size/dimension caps).
 - Use `wp_check_filetype_and_ext()` — never `wp_filetype_and_ext()`.
 
 ### `WSIC_Image_Processor`
 
-- Main pipeline: `process()` / `process_thumbnail()`.
-- Resize, strip EXIF on the in-memory editor, compress, watermark (GD/Imagick composite), `generate_webp()` / `generate_avif()`.
+- Main pipeline: `process()` / `process_thumbnail()` (thumbnails skip watermark).
+- Resize, strip EXIF on the in-memory editor, compress, watermark (GD/Imagick composite), `generate_webp()` / `generate_avif()` (skipped when source is already that format).
 - Editor preference via `get_image_editor()` only (not a global `wp_image_editors` filter).
 - Capability probes: `supports_webp()`, `supports_avif()`.
 
@@ -71,7 +71,7 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 
 - Custom table; enqueue, claim, process, retry, priority, pause/resume.
 - Reclaims `processing` rows older than 15 minutes.
-- WP-Cron schedule by time + weekdays; optional auto-continue until empty.
+- WP-Cron schedule by time + weekdays; each time is a unique cron event; optional auto-continue until empty.
 - Admin AJAX for all queue UI actions; `get_summary()` for dashboard.
 
 ## Delivery & media UX
@@ -84,7 +84,7 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 
 ### `WSIC_Format_Cleaner`
 
-- Delete all generated WebP or AVIF files (AJAX); leave originals.
+- Delete all generated WebP or AVIF **sidecars** (AJAX); never the attached original or registered sizes.
 - Walks attachments in pages of 100.
 - `count_attachments_with_format()` for dashboard cards.
 
@@ -96,7 +96,7 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 ### `WSIC_Background_Processor`
 
 - Schedules queue items via Action Scheduler (or WP-Cron fallback) when `background_processing_enabled`.
-- AS callback receives unpacked args: attachment ID, context, queue row ID.
+- AS and WP-Cron callbacks receive attachment ID, context, and queue row ID.
 - Context `regen_thumbs` regenerates thumbnails only.
 
 ### `WSIC_Duplicate_Detector`

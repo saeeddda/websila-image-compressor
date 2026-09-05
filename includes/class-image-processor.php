@@ -43,9 +43,10 @@ class WSIC_Image_Processor {
 	 * @param string $file_path Absolute path to the image.
 	 * @param int    $original_size Original file size before processing.
 	 * @param bool   $backup_main Whether to create an uncompressed backup (main file only).
+	 * @param bool   $apply_watermark Apply watermark when enabled. False for thumbnails already derived from a watermarked original.
 	 * @return array|WP_Error Processing result with paths, sizes, and errors.
 	 */
-	public function process( $file_path, $original_size = 0, $backup_main = false ) {
+	public function process( $file_path, $original_size = 0, $backup_main = false, $apply_watermark = true ) {
 		$errors    = array();
 		$generated = array(
 			'original' => $file_path,
@@ -111,19 +112,19 @@ class WSIC_Image_Processor {
 					$this->record_exception( $errors, $e, 'compress', $file_path );
 				}
 
-				if ( $this->settings->get( 'watermark_enabled', false ) ) {
+				if ( $apply_watermark && $this->settings->get( 'watermark_enabled', false ) ) {
 					$this->safe_apply_watermark_to_file( $file_path, $errors );
 				}
 			}
 
 			$alt_format = $this->settings->get( 'alt_format', 'webp' );
 
-			if ( 'webp' === $alt_format && $this->supports_webp() ) {
+			if ( 'webp' === $alt_format && $this->supports_webp() && ! $this->source_is_format( $file_path, 'webp' ) ) {
 				$webp_path = $this->safe_generate_webp( $file_path, $errors );
 				if ( $webp_path ) {
 					$generated['webp'] = $webp_path;
 				}
-			} elseif ( 'avif' === $alt_format && $this->supports_avif() ) {
+			} elseif ( 'avif' === $alt_format && $this->supports_avif() && ! $this->source_is_format( $file_path, 'avif' ) ) {
 				$avif_path = $this->safe_generate_avif( $file_path, $errors );
 				if ( $avif_path ) {
 					$generated['avif'] = $avif_path;
@@ -520,6 +521,10 @@ class WSIC_Image_Processor {
 		}
 
 		$webp_path = preg_replace( '/\.[^.]+$/', '.webp', $file_path );
+		if ( ! $webp_path || $this->paths_are_same( $file_path, $webp_path ) ) {
+			return false;
+		}
+
 		$quality   = (int) $this->settings->get( 'webp_quality', 82 );
 		$preference = $this->settings->get( 'image_editor', 'auto' );
 
@@ -613,6 +618,10 @@ class WSIC_Image_Processor {
 		}
 
 		$avif_path  = preg_replace( '/\.[^.]+$/', '.avif', $file_path );
+		if ( ! $avif_path || $this->paths_are_same( $file_path, $avif_path ) ) {
+			return false;
+		}
+
 		$quality    = (int) $this->settings->get( 'avif_quality', 65 );
 		$preference = $this->settings->get( 'image_editor', 'auto' );
 
@@ -871,11 +880,54 @@ class WSIC_Image_Processor {
 	/**
 	 * Process a thumbnail file.
 	 *
+	 * Thumbnails are generated from the already-processed original, so watermark
+	 * is skipped to avoid compositing it a second time.
+	 *
 	 * @param string $file_path Thumbnail file path.
 	 * @return array|WP_Error
 	 */
 	public function process_thumbnail( $file_path ) {
-		return $this->process( $file_path );
+		return $this->process( $file_path, 0, false, false );
+	}
+
+	/**
+	 * Whether the source file is already the given format (no sidecar needed).
+	 *
+	 * @param string $file_path File path.
+	 * @param string $format    webp|avif.
+	 * @return bool
+	 */
+	private function source_is_format( $file_path, $format ) {
+		$ext  = strtolower( pathinfo( $file_path, PATHINFO_EXTENSION ) );
+		$mime = (string) wp_get_image_mime( $file_path );
+
+		if ( 'webp' === $format ) {
+			return 'webp' === $ext || 'image/webp' === $mime;
+		}
+
+		if ( 'avif' === $format ) {
+			return 'avif' === $ext || 'image/avif' === $mime;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Compare two filesystem paths.
+	 *
+	 * @param string $left  First path.
+	 * @param string $right Second path.
+	 * @return bool
+	 */
+	private function paths_are_same( $left, $right ) {
+		if ( ! $left || ! $right ) {
+			return false;
+		}
+
+		$left  = strtolower( wp_normalize_path( $left ) );
+		$right = strtolower( wp_normalize_path( $right ) );
+
+		return $left === $right;
 	}
 
 	/**
