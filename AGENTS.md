@@ -36,6 +36,6 @@ This is the **mother file** for AI assistants working on **Websila Image Compres
 
 ## Last sync
 
-- **When:** 2026-08-31 18:15
+- **When:** 2026-09-05 14:10
 - **Author:** Saeed Noori
-- **Summary:** Settings page is now tabbed (عمومی، فرمت و نمایش، فایل‌ها، صف و پردازش، پیشرفته) and saves via AJAX without a full reload.
+- **Summary:** Fixed hidden pipeline/queue bugs: PNG→JPEG and delete-original now retarget attachments, Action Scheduler actually runs, watermark composites via GD/Imagick, auto thumbnail regen no longer no-ops, plus sideload, EXIF double-encode, duplicates, stale queue rows, logs, and uninstall leftovers.

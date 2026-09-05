@@ -57,7 +57,7 @@ class WSIC_Background_Processor {
 		$this->settings = WSIC_Settings::instance();
 		$this->logger   = WSIC_Logger::instance();
 
-		add_action( self::ACTION_HOOK, array( $this, 'run_action' ), 10, 1 );
+		add_action( self::ACTION_HOOK, array( $this, 'run_action' ), 10, 3 );
 		add_action( self::CRON_HOOK, array( $this, 'run_cron' ), 10, 2 );
 	}
 
@@ -132,16 +132,23 @@ class WSIC_Background_Processor {
 	/**
 	 * Action Scheduler callback.
 	 *
-	 * @param array $args Action arguments.
+	 * Action Scheduler unpacks the args array into separate parameters.
+	 *
+	 * @param int|array $attachment_id Attachment ID or legacy args array.
+	 * @param string    $context       queue|batch|upload|regen_thumbs.
+	 * @param int       $queue_row_id  Optional queue table row ID.
 	 */
-	public function run_action( $args ) {
-		if ( ! is_array( $args ) ) {
-			return;
+	public function run_action( $attachment_id, $context = 'queue', $queue_row_id = 0 ) {
+		if ( is_array( $attachment_id ) ) {
+			$args          = $attachment_id;
+			$attachment_id = absint( $args['attachment_id'] ?? 0 );
+			$context       = sanitize_key( $args['context'] ?? 'queue' );
+			$queue_row_id  = absint( $args['queue_row_id'] ?? 0 );
+		} else {
+			$attachment_id = absint( $attachment_id );
+			$context       = sanitize_key( $context );
+			$queue_row_id  = absint( $queue_row_id );
 		}
-
-		$attachment_id = absint( $args['attachment_id'] ?? 0 );
-		$queue_row_id  = absint( $args['queue_row_id'] ?? 0 );
-		$context       = sanitize_key( $args['context'] ?? 'queue' );
 
 		if ( ! $attachment_id ) {
 			return;
@@ -168,6 +175,15 @@ class WSIC_Background_Processor {
 	 * @param string $context       Context label.
 	 */
 	public function process( $attachment_id, $queue_row_id = 0, $context = 'queue' ) {
+		if ( 'regen_thumbs' === $context ) {
+			$result = WSIC_Thumbnail_Regenerator::instance()->regenerate_attachment( $attachment_id );
+			delete_post_meta( $attachment_id, WSIC_Thumbnail_Regenerator::REGEN_META );
+			if ( is_wp_error( $result ) ) {
+				$this->record_failure( $attachment_id, $result->get_error_message(), $context );
+			}
+			return;
+		}
+
 		if ( $queue_row_id > 0 ) {
 			WSIC_Queue::instance()->complete_background_row( $queue_row_id, $attachment_id );
 			return;

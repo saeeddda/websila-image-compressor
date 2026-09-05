@@ -163,11 +163,17 @@ class WSIC_Upload_Handler {
 	 * @return array
 	 */
 	public function process_uploaded_file( array $upload, $context = 'upload' ) {
-		if ( 'upload' !== $context || empty( $upload['file'] ) ) {
+		if ( ! in_array( $context, array( 'upload', 'sideload' ), true ) || empty( $upload['file'] ) ) {
 			return $upload;
 		}
 
-		if ( ! $this->is_processable_mime( $upload['type'] ?? '' ) ) {
+		$mime = $upload['type'] ?? '';
+		if ( ! $mime && ! empty( $upload['file'] ) ) {
+			$mime = (string) wp_get_image_mime( $upload['file'] );
+			$upload['type'] = $mime;
+		}
+
+		if ( ! $this->is_processable_mime( $mime ) ) {
 			return $upload;
 		}
 
@@ -199,19 +205,26 @@ class WSIC_Upload_Handler {
 
 		$this->record_process_outcome( $result, $file_path );
 
+		$new_original = $result['paths']['original'] ?? $file_path;
+		if ( $new_original && $new_original !== $file_path ) {
+			$mime = wp_get_image_mime( $new_original );
+			$this->retarget_upload( $upload, $new_original, $mime ? $mime : 'image/jpeg' );
+			$result['paths']['original'] = $new_original;
+		}
+
 		if ( $this->settings->get( 'delete_original', false ) ) {
 			try {
-				$this->maybe_replace_with_webp( $upload, $result );
+				$this->maybe_replace_with_alt_format( $upload, $result );
 			} catch ( Exception $e ) {
-				$this->logger->exception( $e, 'Replace with WebP failed', array( 'file' => $file_path, 'step' => 'delete_original' ) );
+				$this->logger->exception( $e, 'Replace with alt format failed', array( 'file' => $file_path, 'step' => 'delete_original' ) );
 				$this->statistics->record_failure();
 			} catch ( Throwable $e ) {
-				$this->logger->exception( $e, 'Replace with WebP failed', array( 'file' => $file_path, 'step' => 'delete_original' ) );
+				$this->logger->exception( $e, 'Replace with alt format failed', array( 'file' => $file_path, 'step' => 'delete_original' ) );
 				$this->statistics->record_failure();
 			}
 		}
 
-		self::$pending_paths[ $file_path ] = $result['paths'];
+		self::$pending_paths[ $upload['file'] ] = $result['paths'];
 
 		return $upload;
 	}
@@ -472,23 +485,113 @@ class WSIC_Upload_Handler {
 	}
 
 	/**
+	 * Point the upload array at a new file (PNG→JPEG or delete-original).
+	 *
+	 * @param array  $upload   Upload array.
+	 * @param string $new_path New absolute path.
+	 * @param string $mime     MIME type.
+	 */
+	private function retarget_upload( array &$upload, $new_path, $mime ) {
+		$old_path = $upload['file'] ?? '';
+		$upload['file'] = $new_path;
+		$upload['type'] = $mime;
+
+		if ( ! empty( $upload['url'] ) && $old_path ) {
+			$upload['url'] = str_replace( wp_basename( $old_path ), wp_basename( $new_path ), $upload['url'] );
+		}
+	}
+
+	/**
+	 * Update an existing attachment to a new file path and mime type.
+	 *
+	 * @param int    $attachment_id Attachment ID.
+	 * @param string $new_path      Absolute path.
+	 * @param string $mime_type     MIME type.
+	 * @return bool
+	 */
+	public function sync_attachment_path( $attachment_id, $new_path, $mime_type ) {
+		$attachment_id = absint( $attachment_id );
+		if ( ! $attachment_id || ! $new_path || ! file_exists( $new_path ) ) {
+			return false;
+		}
+
+		update_attached_file( $attachment_id, $new_path );
+
+		$uploads  = wp_upload_dir();
+		$relative = _wp_relative_upload_path( $new_path );
+		$new_url  = trailingslashit( $uploads['baseurl'] ) . str_replace( DIRECTORY_SEPARATOR, '/', ltrim( $relative, '/' ) );
+
+		wp_update_post(
+			array(
+				'ID'             => $attachment_id,
+				'post_mime_type' => $mime_type,
+				'guid'           => $new_url,
+			)
+		);
+
+		$metadata = wp_get_attachment_metadata( $attachment_id );
+		if ( is_array( $metadata ) && $relative ) {
+			$metadata['file'] = $relative;
+			wp_update_attachment_metadata( $attachment_id, $metadata );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Replace attachment original with generated WebP/AVIF when delete_original is on.
+	 *
+	 * @param int   $attachment_id Attachment ID.
+	 * @param array $result        Processor result.
+	 * @return bool True if the attached file changed.
+	 */
+	public function replace_attachment_with_alt_format( $attachment_id, array $result ) {
+		$alt = $this->settings->get( 'alt_format', 'webp' );
+		$key = in_array( $alt, array( 'webp', 'avif' ), true ) ? $alt : '';
+
+		if ( ! $key || empty( $result['paths'][ $key ] ) || ! file_exists( $result['paths'][ $key ] ) ) {
+			return false;
+		}
+
+		$modern   = $result['paths'][ $key ];
+		$original = $result['paths']['original'] ?? get_attached_file( $attachment_id );
+		$mime     = 'avif' === $key ? 'image/avif' : 'image/webp';
+
+		$changed = $this->sync_attachment_path( $attachment_id, $modern, $mime );
+
+		if ( $original && $original !== $modern && file_exists( $original ) ) {
+			wp_delete_file( $original );
+		}
+
+		return $changed;
+	}
+
+	/**
 	 * Replace original with modern format if delete_original is enabled.
 	 *
 	 * @param array $upload Upload array.
 	 * @param array $result Processing result.
 	 */
-	private function maybe_replace_with_webp( array &$upload, array $result ) {
+	private function maybe_replace_with_alt_format( array &$upload, array &$result ) {
 		$alt = $this->settings->get( 'alt_format', 'webp' );
-		$key = in_array( $alt, array( 'webp', 'avif' ), true ) ? $alt : 'webp';
+		$key = in_array( $alt, array( 'webp', 'avif' ), true ) ? $alt : '';
 
-		if ( empty( $result['paths'][ $key ] ) ) {
+		if ( ! $key || empty( $result['paths'][ $key ] ) ) {
 			return;
 		}
 
-		$original = $result['paths']['original'];
+		$original = $result['paths']['original'] ?? ( $upload['file'] ?? '' );
 		$modern   = $result['paths'][ $key ];
 
-		if ( file_exists( $original ) && file_exists( $modern ) ) {
+		if ( ! $modern || ! file_exists( $modern ) ) {
+			return;
+		}
+
+		$mime = 'avif' === $key ? 'image/avif' : 'image/webp';
+		$this->retarget_upload( $upload, $modern, $mime );
+		$result['paths']['original'] = $modern;
+
+		if ( $original && $original !== $modern && file_exists( $original ) ) {
 			wp_delete_file( $original );
 		}
 	}

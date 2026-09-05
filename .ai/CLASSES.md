@@ -15,7 +15,7 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 
 - Loads dependencies, boots services, registers activation/deactivation.
 - Activation: default options, queue table, cron reschedule, log dir.
-- Deactivation: unschedules cron only.
+- Deactivation: unschedules queue, thumbnail-regen, and background cron hooks.
 
 ## Core
 
@@ -26,13 +26,14 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 
 ### `WSIC_Logger`
 
-- Daily file logs under `uploads/wsic-logs/`.
+- Daily logs under `uploads/wsic-logs/` as `wsic-YYYY-MM-DD.php` (PHP `exit` prefix + Apache/IIS deny rules).
 - Levels: debug / info / warning / error; retention cleanup; list/read/delete.
 
 ### `WSIC_Statistics`
 
 - Option `wsic_statistics`: successes, failures, bytes in/out.
 - `record_success()`, `record_failure()`, `format_bytes()`.
+- Success `final_size` is the main file only (not WebP/AVIF sidecars).
 
 ## Processing
 
@@ -45,15 +46,16 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 ### `WSIC_Image_Processor`
 
 - Main pipeline: `process()` / `process_thumbnail()`.
-- Resize, strip EXIF, compress, `generate_webp()` / `generate_avif()`.
-- Editor selection via settings + `filter_image_editors()`.
+- Resize, strip EXIF on the in-memory editor, compress, watermark (GD/Imagick composite), `generate_webp()` / `generate_avif()`.
+- Editor preference via `get_image_editor()` only (not a global `wp_image_editors` filter).
 - Capability probes: `supports_webp()`, `supports_avif()`.
 
 ### `WSIC_Upload_Handler`
 
-- Hooks upload prefilter, upload, metadata generation.
+- Hooks upload prefilter, upload **and sideload**, metadata generation.
 - Tracks `$pending_paths` to avoid double-processing the original.
 - Queue mode: validate + enqueue; flag `with_immediate_processing()` for batch/queue runs.
+- Syncs attachment path/mime after PNG→JPEG or delete-original (`sync_attachment_path()`, `replace_attachment_with_alt_format()`).
 - Writes alt-format paths into attachment metadata.
 
 ## Jobs
@@ -62,11 +64,13 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 
 - Dashboard batch: start / process chunk / stop / status (AJAX).
 - Counts: unprocessed, processed attachments, total images.
-- `process_attachment()` runs full optimize for one ID.
+- Unprocessable files get `_wsic_skipped` (not `_wsic_processed`).
+- `process_attachment()` runs full optimize for one ID; compresses existing thumbs unless the main file path changed.
 
 ### `WSIC_Queue`
 
 - Custom table; enqueue, claim, process, retry, priority, pause/resume.
+- Reclaims `processing` rows older than 15 minutes.
 - WP-Cron schedule by time + weekdays; optional auto-continue until empty.
 - Admin AJAX for all queue UI actions; `get_summary()` for dashboard.
 
@@ -76,29 +80,34 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 
 - When “serve modern format” is on: rewrite image HTML / content tags.
 - Picture fallback to compressed original when enabled.
+- Srcset keeps original URLs when a sidecar is missing.
 
 ### `WSIC_Format_Cleaner`
 
 - Delete all generated WebP or AVIF files (AJAX); leave originals.
+- Walks attachments in pages of 100.
 - `count_attachments_with_format()` for dashboard cards.
 
 ### `WSIC_Thumbnail_Regenerator`
 
 - Detects registered image size changes via hash; dashboard notice + AJAX batch regen.
-- Optional auto-enqueue when `thumbnail_regen_auto` is enabled.
+- Auto regen flags `_wsic_pending_thumb_regen` and runs via background processor or `wsic_regen_thumbs_cron` (does not re-enqueue already processed queue items).
 
 ### `WSIC_Background_Processor`
 
 - Schedules queue items via Action Scheduler (or WP-Cron fallback) when `background_processing_enabled`.
-- `complete_background_row()` callback for queue completion.
+- AS callback receives unpacked args: attachment ID, context, queue row ID.
+- Context `regen_thumbs` regenerates thumbnails only.
 
 ### `WSIC_Duplicate_Detector`
 
-- SHA-256 file hash indexing; upload block/warn/log; dashboard duplicate scan/list.
+- SHA-256 of the **uncompressed** file (captured on `wp_handle_upload` priority 5).
+- Upload block / warn (admin notice) / log; dashboard duplicate scan/list.
 
 ### `WSIC_Media_Library`
 
-- List column (processed / queue / format), metabox single compress, bulk action.
+- List column (processed / skipped / queue / format), metabox single compress, bulk action.
+- Sort includes attachments without `_wsic_processed`.
 - AJAX compress for attachment edit screen.
 
 ## Admin

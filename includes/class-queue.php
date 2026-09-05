@@ -364,6 +364,55 @@ class WSIC_Queue {
 	}
 
 	/**
+	 * Reset processing rows stuck longer than the timeout back to pending.
+	 *
+	 * @param int $minutes Stale threshold.
+	 * @return int Rows reclaimed.
+	 */
+	public function reclaim_stale_processing( $minutes = 15 ) {
+		global $wpdb;
+
+		$minutes = max( 5, (int) $minutes );
+		$table   = $this->table_name();
+		$cutoff  = wp_date( 'Y-m-d H:i:s', time() - ( $minutes * MINUTE_IN_SECONDS ) );
+
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT attachment_id FROM {$table} WHERE status = 'processing' AND updated_at < %s",
+				$cutoff
+			)
+		);
+
+		if ( empty( $ids ) ) {
+			return 0;
+		}
+
+		$updated = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$table}
+				SET status = 'pending', updated_at = %s
+				WHERE status = 'processing' AND updated_at < %s",
+				current_time( 'mysql' ),
+				$cutoff
+			)
+		);
+
+		foreach ( $ids as $attachment_id ) {
+			update_post_meta( (int) $attachment_id, '_wsic_queue_status', 'pending' );
+		}
+
+		if ( $updated ) {
+			$this->logger->warning(
+				'Queue reclaim',
+				sprintf( 'Reclaimed %d stale processing item(s)', (int) $updated ),
+				array( 'step' => 'queue', 'count' => (int) $updated )
+			);
+		}
+
+		return (int) $updated;
+	}
+
+	/**
 	 * Claim next pending batch for processing.
 	 *
 	 * @param int $limit Batch size.
@@ -375,6 +424,8 @@ class WSIC_Queue {
 		if ( $this->is_paused() ) {
 			return array();
 		}
+
+		$this->reclaim_stale_processing();
 
 		$table = $this->table_name();
 		$limit = min( self::MAX_BATCH_SIZE, max( 1, (int) $limit ) );

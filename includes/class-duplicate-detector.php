@@ -14,6 +14,7 @@ class WSIC_Duplicate_Detector {
 
 	const META_HASH       = '_wsic_file_hash';
 	const META_DUPLICATES = '_wsic_duplicate_of';
+	const NOTICE_TRANSIENT = 'wsic_duplicate_notices';
 
 	/**
 	 * Singleton instance.
@@ -37,6 +38,13 @@ class WSIC_Duplicate_Detector {
 	private $logger;
 
 	/**
+	 * Hashes captured before compression, keyed by basename without extension.
+	 *
+	 * @var array
+	 */
+	private static $captured_hashes = array();
+
+	/**
 	 * Get singleton instance.
 	 *
 	 * @return WSIC_Duplicate_Detector
@@ -56,7 +64,9 @@ class WSIC_Duplicate_Detector {
 		$this->logger   = WSIC_Logger::instance();
 
 		add_filter( 'wp_handle_upload_prefilter', array( $this, 'check_upload_duplicate' ), 20 );
+		add_filter( 'wp_handle_upload', array( $this, 'capture_hash_before_process' ), 5, 2 );
 		add_action( 'add_attachment', array( $this, 'index_attachment' ), 20 );
+		add_action( 'admin_notices', array( $this, 'render_duplicate_notices' ) );
 		add_action( 'wp_ajax_wsic_duplicate_list', array( $this, 'ajax_list' ) );
 		add_action( 'wp_ajax_wsic_duplicate_scan', array( $this, 'ajax_scan' ) );
 	}
@@ -112,17 +122,59 @@ class WSIC_Duplicate_Detector {
 	}
 
 	/**
+	 * Hash the uncompressed file before the processor mutates it.
+	 *
+	 * @param array  $upload  Upload result.
+	 * @param string $context Context.
+	 * @return array
+	 */
+	public function capture_hash_before_process( $upload, $context ) {
+		unset( $context );
+
+		if ( ! $this->is_enabled() ) {
+			return $upload;
+		}
+
+		if ( empty( $upload['file'] ) || ! file_exists( $upload['file'] ) ) {
+			return $upload;
+		}
+
+		$hash = $this->hash_file( $upload['file'] );
+		if ( $hash ) {
+			$key = strtolower( pathinfo( $upload['file'], PATHINFO_FILENAME ) );
+			self::$captured_hashes[ $key ] = $hash;
+			self::$captured_hashes[ $upload['file'] ] = $hash;
+		}
+
+		return $upload;
+	}
+
+	/**
 	 * Index attachment hash after upload.
 	 *
-	 * @param int $attachment_id Attachment ID.
+	 * @param int  $attachment_id Attachment ID.
+	 * @param bool $force         Index even if detection is disabled (admin scan).
 	 */
-	public function index_attachment( $attachment_id ) {
-		if ( ! $this->is_enabled() ) {
+	public function index_attachment( $attachment_id, $force = false ) {
+		if ( ! $force && ! $this->is_enabled() ) {
 			return;
 		}
 
 		$file = get_attached_file( $attachment_id );
-		$hash = $this->hash_file( $file );
+		$hash = false;
+
+		if ( $file && isset( self::$captured_hashes[ $file ] ) ) {
+			$hash = self::$captured_hashes[ $file ];
+		} elseif ( $file ) {
+			$key = strtolower( pathinfo( $file, PATHINFO_FILENAME ) );
+			if ( isset( self::$captured_hashes[ $key ] ) ) {
+				$hash = self::$captured_hashes[ $key ];
+			}
+		}
+
+		if ( ! $hash ) {
+			$hash = $this->hash_file( $file );
+		}
 
 		if ( ! $hash ) {
 			return;
@@ -142,6 +194,8 @@ class WSIC_Duplicate_Detector {
 					'step'          => 'duplicate',
 				)
 			);
+		} else {
+			delete_post_meta( $attachment_id, self::META_DUPLICATES );
 		}
 	}
 
@@ -172,16 +226,71 @@ class WSIC_Duplicate_Detector {
 		}
 
 		$action = $this->settings->get( 'duplicate_action', 'warn' );
+		$message = sprintf(
+			/* translators: %d: existing attachment ID */
+			__( 'این تصویر قبلاً آپلود شده است (پیوست #%d).', 'websila-image-compressor' ),
+			$existing[0]
+		);
 
 		if ( 'block' === $action ) {
-			$file['error'] = sprintf(
-				/* translators: %d: existing attachment ID */
-				__( 'این تصویر قبلاً آپلود شده است (پیوست #%d).', 'websila-image-compressor' ),
-				$existing[0]
+			$file['error'] = $message;
+			return $file;
+		}
+
+		if ( 'log' === $action || 'warn' === $action ) {
+			$this->logger->warning(
+				'Duplicate upload',
+				$message,
+				array(
+					'step'      => 'duplicate',
+					'existing'  => $existing,
+					'file'      => $file['name'] ?? '',
+				)
 			);
 		}
 
+		if ( 'warn' === $action ) {
+			$this->queue_duplicate_notice( $message );
+		}
+
 		return $file;
+	}
+
+	/**
+	 * Store a duplicate warning for the current user.
+	 *
+	 * @param string $message Notice text.
+	 */
+	private function queue_duplicate_notice( $message ) {
+		$user_id = get_current_user_id();
+		$key     = self::NOTICE_TRANSIENT . '_' . $user_id;
+		$notices = get_transient( $key );
+		if ( ! is_array( $notices ) ) {
+			$notices = array();
+		}
+		$notices[] = $message;
+		set_transient( $key, array_slice( $notices, -10 ), 10 * MINUTE_IN_SECONDS );
+	}
+
+	/**
+	 * Show queued duplicate warnings in wp-admin.
+	 */
+	public function render_duplicate_notices() {
+		if ( ! is_admin() ) {
+			return;
+		}
+
+		$key     = self::NOTICE_TRANSIENT . '_' . get_current_user_id();
+		$notices = get_transient( $key );
+		if ( empty( $notices ) || ! is_array( $notices ) ) {
+			return;
+		}
+
+		delete_transient( $key );
+
+		foreach ( $notices as $message ) {
+			echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html( $message ) . '</p></div>';
+		}
 	}
 
 	/**
@@ -277,7 +386,7 @@ class WSIC_Duplicate_Detector {
 		$duplicates = 0;
 
 		foreach ( $ids as $id ) {
-			$this->index_attachment( (int) $id );
+			$this->index_attachment( (int) $id, true );
 			$indexed++;
 
 			if ( get_post_meta( (int) $id, self::META_DUPLICATES, true ) ) {

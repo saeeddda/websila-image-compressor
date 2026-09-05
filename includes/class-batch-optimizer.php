@@ -178,9 +178,11 @@ class WSIC_Batch_Optimizer {
 			"SELECT COUNT(DISTINCT p.ID)
 			FROM {$wpdb->posts} p
 			LEFT JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key = '_wsic_processed'
+			LEFT JOIN {$wpdb->postmeta} sk ON p.ID = sk.post_id AND sk.meta_key = '_wsic_skipped'
 			WHERE p.post_type = 'attachment'
 			AND p.post_mime_type LIKE 'image/%'
-			AND pm.meta_id IS NULL"
+			AND pm.meta_id IS NULL
+			AND sk.meta_id IS NULL"
 		);
 
 		return (int) $count;
@@ -238,9 +240,11 @@ class WSIC_Batch_Optimizer {
 				"SELECT DISTINCT p.ID
 				FROM {$wpdb->posts} p
 				LEFT JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id AND pm.meta_key = '_wsic_processed'
+				LEFT JOIN {$wpdb->postmeta} sk ON p.ID = sk.post_id AND sk.meta_key = '_wsic_skipped'
 				WHERE p.post_type = 'attachment'
 				AND p.post_mime_type LIKE 'image/%'
 				AND pm.meta_id IS NULL
+				AND sk.meta_id IS NULL
 				ORDER BY p.ID ASC
 				LIMIT %d OFFSET %d",
 				$limit,
@@ -254,12 +258,13 @@ class WSIC_Batch_Optimizer {
 	/**
 	 * Process a single attachment.
 	 *
-	 * @param int $attachment_id Attachment ID.
+	 * @param int  $attachment_id      Attachment ID.
+	 * @param bool $skip_unprocessable Mark unsupported files skipped instead of erroring.
 	 * @return bool|WP_Error
 	 */
-	public function process_attachment( $attachment_id ) {
+	public function process_attachment( $attachment_id, $skip_unprocessable = true ) {
 		try {
-			return $this->do_process_attachment( $attachment_id );
+			return $this->do_process_attachment( $attachment_id, $skip_unprocessable );
 		} catch ( Exception $e ) {
 			$this->logger->exception( $e, 'Batch attachment exception', array(
 				'attachment_id' => $attachment_id,
@@ -284,22 +289,24 @@ class WSIC_Batch_Optimizer {
 	/**
 	 * Internal attachment processing.
 	 *
-	 * @param int $attachment_id Attachment ID.
+	 * @param int  $attachment_id      Attachment ID.
+	 * @param bool $skip_unprocessable Skip unsupported files.
 	 * @return bool|WP_Error
 	 */
-	private function do_process_attachment( $attachment_id ) {
-		return WSIC_Upload_Handler::with_immediate_processing( function () use ( $attachment_id ) {
-			return $this->do_process_attachment_inner( $attachment_id );
+	private function do_process_attachment( $attachment_id, $skip_unprocessable = true ) {
+		return WSIC_Upload_Handler::with_immediate_processing( function () use ( $attachment_id, $skip_unprocessable ) {
+			return $this->do_process_attachment_inner( $attachment_id, $skip_unprocessable );
 		} );
 	}
 
 	/**
 	 * Internal attachment processing (always immediate).
 	 *
-	 * @param int $attachment_id Attachment ID.
+	 * @param int  $attachment_id      Attachment ID.
+	 * @param bool $skip_unprocessable Skip unsupported files.
 	 * @return bool|WP_Error
 	 */
-	private function do_process_attachment_inner( $attachment_id ) {
+	private function do_process_attachment_inner( $attachment_id, $skip_unprocessable = true ) {
 		$file_path = get_attached_file( $attachment_id );
 
 		if ( ! $file_path || ! file_exists( $file_path ) ) {
@@ -315,8 +322,14 @@ class WSIC_Batch_Optimizer {
 
 		$validator = new WSIC_Validator();
 		if ( ! $validator->is_processable( $file_path ) ) {
-			update_post_meta( $attachment_id, '_wsic_processed', time() );
-			return true;
+			if ( $skip_unprocessable ) {
+				update_post_meta( $attachment_id, '_wsic_skipped', time() );
+				return true;
+			}
+
+			$error = new WP_Error( 'wsic_not_processable', __( 'این فایل برای فشرده‌سازی پشتیبانی نمی‌شود.', 'websila-image-compressor' ) );
+			$this->record_failure( $attachment_id, $error );
+			return $error;
 		}
 
 		$original_size = filesize( $file_path );
@@ -340,23 +353,58 @@ class WSIC_Batch_Optimizer {
 		}
 
 		$this->statistics->record_success( $result['original_size'], $result['final_size'] );
-		update_post_meta( $attachment_id, '_wsic_paths', $result['paths'] );
-		update_post_meta( $attachment_id, '_wsic_processed', time() );
 
-		$metadata = wp_get_attachment_metadata( $attachment_id );
-		if ( is_array( $metadata ) ) {
-			if ( ! empty( $result['paths']['webp'] ) ) {
-				$metadata['wsic_webp'] = basename( $result['paths']['webp'] );
-			}
-			if ( ! empty( $result['paths']['avif'] ) ) {
-				$metadata['wsic_avif'] = basename( $result['paths']['avif'] );
-			}
-			wp_update_attachment_metadata( $attachment_id, $metadata );
+		$handler        = WSIC_Upload_Handler::instance();
+		$new_path       = $result['paths']['original'] ?? $file_path;
+		$need_full_regen = false;
+
+		if ( $new_path && $new_path !== $file_path ) {
+			$mime = wp_get_image_mime( $new_path );
+			$handler->sync_attachment_path( $attachment_id, $new_path, $mime ? $mime : 'image/jpeg' );
+			$file_path        = $new_path;
+			$need_full_regen  = true;
 		}
 
-		require_once ABSPATH . 'wp-admin/includes/image.php';
-		$metadata = wp_generate_attachment_metadata( $attachment_id, $file_path );
-		wp_update_attachment_metadata( $attachment_id, $metadata );
+		if ( $this->settings->get( 'delete_original', false ) ) {
+			if ( $handler->replace_attachment_with_alt_format( $attachment_id, $result ) ) {
+				$file_path       = get_attached_file( $attachment_id );
+				$need_full_regen = true;
+				if ( ! empty( $result['paths']['original'] ) ) {
+					$result['paths']['original'] = $file_path;
+				}
+			}
+		}
+
+		update_post_meta( $attachment_id, '_wsic_paths', $result['paths'] );
+		update_post_meta( $attachment_id, '_wsic_processed', time() );
+		delete_post_meta( $attachment_id, '_wsic_skipped' );
+
+		if ( $need_full_regen && $file_path && file_exists( $file_path ) ) {
+			require_once ABSPATH . 'wp-admin/includes/image.php';
+			$metadata = wp_generate_attachment_metadata( $attachment_id, $file_path );
+			if ( ! is_wp_error( $metadata ) ) {
+				if ( ! empty( $result['paths']['webp'] ) ) {
+					$metadata['wsic_webp'] = basename( $result['paths']['webp'] );
+				}
+				if ( ! empty( $result['paths']['avif'] ) ) {
+					$metadata['wsic_avif'] = basename( $result['paths']['avif'] );
+				}
+				wp_update_attachment_metadata( $attachment_id, $metadata );
+			}
+		} else {
+			$metadata = wp_get_attachment_metadata( $attachment_id );
+			if ( is_array( $metadata ) ) {
+				if ( ! empty( $result['paths']['webp'] ) ) {
+					$metadata['wsic_webp'] = basename( $result['paths']['webp'] );
+				}
+				if ( ! empty( $result['paths']['avif'] ) ) {
+					$metadata['wsic_avif'] = basename( $result['paths']['avif'] );
+				}
+				wp_update_attachment_metadata( $attachment_id, $metadata );
+			}
+
+			$handler->process_attachment_thumbnails( $attachment_id, $file_path );
+		}
 
 		return true;
 	}

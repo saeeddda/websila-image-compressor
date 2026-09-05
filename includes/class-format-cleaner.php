@@ -68,19 +68,25 @@ class WSIC_Format_Cleaner {
 		$deleted  = 0;
 		$touched  = 0;
 		$errors   = 0;
+		$paged    = 1;
+		$per_page = 100;
 
-		$query = new WP_Query(
-			array(
-				'post_type'      => 'attachment',
-				'post_status'    => 'inherit',
-				'post_mime_type' => 'image',
-				'posts_per_page' => -1,
-				'fields'         => 'ids',
-				'no_found_rows'  => true,
-			)
-		);
+		do {
+			$query = new WP_Query(
+				array(
+					'post_type'              => 'attachment',
+					'post_status'            => 'inherit',
+					'post_mime_type'         => 'image',
+					'posts_per_page'         => $per_page,
+					'paged'                  => $paged,
+					'fields'                 => 'ids',
+					'no_found_rows'          => false,
+					'update_post_meta_cache' => false,
+					'update_post_term_cache' => false,
+				)
+			);
 
-		foreach ( $query->posts as $attachment_id ) {
+			foreach ( $query->posts as $attachment_id ) {
 			$attachment_id = (int) $attachment_id;
 			$file_deleted  = false;
 
@@ -181,7 +187,12 @@ class WSIC_Format_Cleaner {
 			if ( $file_deleted ) {
 				$touched++;
 			}
-		}
+			}
+
+			$found = (int) $query->found_posts;
+			$paged++;
+			wp_reset_postdata();
+		} while ( ! empty( $query->posts ) && ( ( $paged - 1 ) * $per_page ) < $found );
 
 		$this->logger->info(
 			'Format cleanup',
@@ -245,7 +256,7 @@ class WSIC_Format_Cleaner {
 	private function resolve_sidecar_path( $attachment_id, $name, $base_dir, $main_dir ) {
 		unset( $attachment_id );
 
-		if ( file_exists( $name ) ) {
+		if ( path_is_absolute( $name ) && file_exists( $name ) ) {
 			return $name;
 		}
 

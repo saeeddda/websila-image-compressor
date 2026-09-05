@@ -96,6 +96,20 @@ class WSIC_Media_Library {
 			return;
 		}
 
+		$query->set(
+			'meta_query',
+			array(
+				'relation' => 'OR',
+				array(
+					'key'     => '_wsic_processed',
+					'compare' => 'EXISTS',
+				),
+				array(
+					'key'     => '_wsic_processed',
+					'compare' => 'NOT EXISTS',
+				),
+			)
+		);
 		$query->set( 'meta_key', '_wsic_processed' );
 		$query->set( 'orderby', 'meta_value_num' );
 	}
@@ -140,6 +154,12 @@ class WSIC_Media_Library {
 		}
 
 		if ( ! $processed && empty( $formats ) ) {
+			$skipped = get_post_meta( $post_id, '_wsic_skipped', true );
+			if ( $skipped ) {
+				echo '<span class="wsic-media-badge wsic-media-pending">' . esc_html__( 'نادیده', 'websila-image-compressor' ) . '</span>';
+				return;
+			}
+
 			$queue_status = get_post_meta( $post_id, '_wsic_queue_status', true );
 			if ( in_array( $queue_status, array( 'pending', 'processing' ), true ) ) {
 				$label = 'processing' === $queue_status
@@ -291,7 +311,7 @@ class WSIC_Media_Library {
 				continue;
 			}
 
-			$result = $batch->process_attachment( $post_id );
+			$result = $batch->process_attachment( $post_id, false );
 			if ( is_wp_error( $result ) ) {
 				$failed++;
 			} else {
@@ -348,7 +368,7 @@ class WSIC_Media_Library {
 			wp_send_json_error( array( 'message' => __( 'شناسه تصویر نامعتبر است.', 'websila-image-compressor' ) ) );
 		}
 
-		$result = WSIC_Batch_Optimizer::instance()->process_attachment( $attachment_id );
+		$result = WSIC_Batch_Optimizer::instance()->process_attachment( $attachment_id, false );
 		if ( is_wp_error( $result ) ) {
 			wp_send_json_error( array( 'message' => $result->get_error_message() ) );
 		}

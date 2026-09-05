@@ -20,6 +20,13 @@ Format for every entry:
 
 ---
 
+## 2026-09-05 14:10 — Fix hidden pipeline, queue, and media bugs
+
+- **Author:** Saeed Noori
+- **Type:** fix
+- **Summary:** Retarget WordPress attachments after PNG→JPEG and delete-original; repair Action Scheduler args, watermark compositing, duplicate hashing, auto thumbnail regen, sideload processing, EXIF double-encode, stale queue rows, stats, srcset, logs, uninstall, and related media/batch edge cases.
+- **Files:** `includes/class-image-processor.php`, `includes/class-upload-handler.php`, `includes/class-batch-optimizer.php`, `includes/class-queue.php`, `includes/class-background-processor.php`, `includes/class-thumbnail-regenerator.php`, `includes/class-duplicate-detector.php`, `includes/class-logger.php`, `includes/class-frontend-delivery.php`, `includes/class-format-cleaner.php`, `includes/class-media-library.php`, `includes/class-plugin.php`, `uninstall.php`
+
 ## 2026-07-25 12:31 — AI knowledge base (`.ai/`) and root agent guide
 
 - **Author:** Saeed Noori

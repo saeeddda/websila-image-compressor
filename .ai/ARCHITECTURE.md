@@ -71,8 +71,8 @@ Upload → Validate → Media Library → Queue
 | Option | `wsic_batch_state` | Batch progress |
 | Option | `wsic_queue_state` | Pause + runtime queue flags |
 | Table | `{prefix}wsic_queue` | pending / processing / completed / failed |
-| Meta | `_wsic_processed`, `_wsic_paths`, `_wsic_queue_status` | Attachment state |
-| Files | `uploads/wsic-logs/wsic-YYYY-MM-DD.log` | Daily logs |
+| Meta | `_wsic_processed`, `_wsic_paths`, `_wsic_queue_status`, `_wsic_skipped`, `_wsic_pending_thumb_regen` | Attachment state |
+| Files | `uploads/wsic-logs/wsic-YYYY-MM-DD.php` | Daily logs (`<?php exit;` prefix) |
 
 ## Directory map
 
@@ -91,5 +91,7 @@ websila-image-compressor/
 1. Alt format is **exclusive** — never generate WebP and AVIF together.
 2. One step failing must not abort the whole upload/pipeline.
 3. Queue processing must use `WSIC_Upload_Handler::with_immediate_processing()` to avoid re-enqueue loops.
-4. Original file stays unless “delete original” is explicitly enabled.
-5. Uninstall removes options/table/cron/meta — **not** image files on disk.
+4. Original file stays unless “delete original” is explicitly enabled. If it is enabled, retarget `_wp_attached_file` / mime / guid to the alt file before deleting the original.
+5. PNG→JPEG conversion must update the upload array or attachment path/mime; never leave WordPress pointing at a deleted `.png`.
+6. Image editor preference is applied inside `get_image_editor()`, not via a global `wp_image_editors` filter.
+7. Uninstall removes options/table/cron/meta — **not** image files on disk.
