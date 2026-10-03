@@ -30,6 +30,9 @@ description: >-
 - [x] Duplicate image detection
 - [x] Align docs (`PROJECT.md`, `FEATURES.md`) with plugin version
 - [x] Tabbed settings page with AJAX save (no full reload)
+- [x] Queue enqueue limit honors settings; cron processes pre-existing library images
+- [x] Duplicates admin page with WP_List_Table and persisted scan results
+- [x] Plugin rename to فشرده ساز وبسیلا
 
 ## Planned
 

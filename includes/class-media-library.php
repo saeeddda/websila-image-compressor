@@ -199,7 +199,7 @@ class WSIC_Media_Library {
 	public function register_metabox() {
 		add_meta_box(
 			'wsic_compress_metabox',
-			__( 'Websila Image Compressor', 'websila-image-compressor' ),
+			__( 'فشرده ساز وبسیلا', 'websila-image-compressor' ),
 			array( $this, 'render_metabox' ),
 			'attachment',
 			'side',

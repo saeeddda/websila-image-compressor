@@ -13,7 +13,7 @@
 defined( 'ABSPATH' ) || exit;
 ?>
 <div class="wrap wsic-wrap">
-	<h1><?php esc_html_e( 'لاگ‌های Image Compressor', 'websila-image-compressor' ); ?></h1>
+	<h1><?php esc_html_e( 'لاگ‌های فشرده ساز وبسیلا', 'websila-image-compressor' ); ?></h1>
 
 	<p class="description">
 		<?php

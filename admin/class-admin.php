@@ -46,8 +46,8 @@ class WSIC_Admin {
 	 */
 	public function register_menu() {
 		add_menu_page(
-			__( 'Websila Image Compressor', 'websila-image-compressor' ),
-			__( 'Image Compressor', 'websila-image-compressor' ),
+			__( 'فشرده ساز وبسیلا', 'websila-image-compressor' ),
+			__( 'فشرده ساز وبسیلا', 'websila-image-compressor' ),
 			'manage_options',
 			'websila-image-compressor',
 			array( $this, 'render_dashboard_page' ),
@@ -80,6 +80,15 @@ class WSIC_Admin {
 			'manage_options',
 			'wsic-queue',
 			array( $this, 'render_queue_page' )
+		);
+
+		add_submenu_page(
+			'websila-image-compressor',
+			__( 'تصاویر تکراری', 'websila-image-compressor' ),
+			__( 'تصاویر تکراری', 'websila-image-compressor' ),
+			'manage_options',
+			'wsic-duplicates',
+			array( $this, 'render_duplicates_page' )
 		);
 
 		add_submenu_page(
@@ -187,6 +196,9 @@ class WSIC_Admin {
 					'regenCompleted'    => __( 'بازسازی thumbnailها کامل شد.', 'websila-image-compressor' ),
 					'scanDuplicates'    => __( 'اسکن تصاویر تکراری', 'websila-image-compressor' ),
 					'scanning'          => __( 'در حال اسکن...', 'websila-image-compressor' ),
+					'scanCompleted'     => __( 'اسکن کامل شد. لیست به‌روزرسانی شد.', 'websila-image-compressor' ),
+					'confirmClearDups'  => __( 'لیست ذخیره‌شده تصاویر تکراری پاک شود؟', 'websila-image-compressor' ),
+					'confirmBulkDelete' => __( 'تصاویر انتخاب‌شده از کتابخانه رسانه حذف شوند؟', 'websila-image-compressor' ),
 					'selectWatermark'   => __( 'انتخاب تصویر واترمارک', 'websila-image-compressor' ),
 					'removeWatermark'   => __( 'حذف', 'websila-image-compressor' ),
 					'savingSettings'    => __( 'در حال ذخیره...', 'websila-image-compressor' ),
@@ -218,10 +230,94 @@ class WSIC_Admin {
 		$queue_summary          = WSIC_Queue::instance()->get_summary();
 		$batch_failures         = $batch->get_failures();
 		$thumbnail_pending      = WSIC_Thumbnail_Regenerator::instance()->get_pending();
-		$duplicate_count        = WSIC_Duplicate_Detector::instance()->count_duplicates();
 		$background_label       = WSIC_Background_Processor::instance()->get_driver_label();
 
 		include WSIC_PLUGIN_DIR . 'admin/views/dashboard-page.php';
+	}
+
+	/**
+	 * Render duplicates scan page.
+	 */
+	public function render_duplicates_page() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		require_once WSIC_PLUGIN_DIR . 'admin/class-duplicates-list-table.php';
+
+		$detector = WSIC_Duplicate_Detector::instance();
+		$notice   = $this->process_duplicates_actions( $detector );
+
+		if ( '' === $notice && ! empty( $_GET['wsic_notice'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$notice = sanitize_text_field( wp_unslash( $_GET['wsic_notice'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		}
+
+		$stored     = $detector->get_stored_results();
+		$list_table = new WSIC_Duplicates_List_Table( $stored['groups'] ?? array() );
+
+		include WSIC_PLUGIN_DIR . 'admin/views/duplicates-page.php';
+	}
+
+	/**
+	 * Handle single/bulk delete actions on the duplicates page.
+	 *
+	 * @param WSIC_Duplicate_Detector $detector Detector instance.
+	 * @return string Notice message.
+	 */
+	private function process_duplicates_actions( WSIC_Duplicate_Detector $detector ) {
+		$action = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( ( ! $action || '-1' === $action ) && isset( $_REQUEST['action2'] ) ) {
+			$action = sanitize_key( wp_unslash( $_REQUEST['action2'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		}
+
+		if ( 'delete' !== $action ) {
+			return '';
+		}
+
+		$ids = array();
+
+		if ( isset( $_GET['attachment_id'] ) ) {
+			$attachment_id = absint( $_GET['attachment_id'] );
+			if ( ! $attachment_id || ! check_admin_referer( 'wsic_delete_duplicate_' . $attachment_id ) ) {
+				return '';
+			}
+			$ids[] = $attachment_id;
+		} else {
+			check_admin_referer( 'bulk-wsic_duplicates' );
+			if ( ! empty( $_POST['attachment_ids'] ) && is_array( $_POST['attachment_ids'] ) ) {
+				$ids = array_map( 'absint', wp_unslash( $_POST['attachment_ids'] ) );
+			}
+		}
+
+		$ids = array_filter( $ids );
+		if ( empty( $ids ) ) {
+			return '';
+		}
+
+		$deleted = $detector->delete_attachments( $ids );
+		$message = $deleted < 1
+			? __( 'حذف تصویر ناموفق بود.', 'websila-image-compressor' )
+			: sprintf(
+				/* translators: %d: deleted count */
+				_n( '%d تصویر حذف شد.', '%d تصویر حذف شد.', $deleted, 'websila-image-compressor' ),
+				$deleted
+			);
+
+		// Avoid reprocessing on refresh after a single-item GET delete.
+		if ( isset( $_GET['attachment_id'] ) ) {
+			wp_safe_redirect(
+				add_query_arg(
+					array(
+						'page'        => 'wsic-duplicates',
+						'wsic_notice' => rawurlencode( $message ),
+					),
+					admin_url( 'admin.php' )
+				)
+			);
+			exit;
+		}
+
+		return $message;
 	}
 
 	/**

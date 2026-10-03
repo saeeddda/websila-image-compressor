@@ -755,6 +755,31 @@
 			$('#wsic-scan-duplicates').on('click', function () {
 				self.runDupScan(0);
 			});
+
+			$('#wsic-clear-duplicates').on('click', function () {
+				if (!confirm(wsicAdmin.i18n.confirmClearDups || '')) {
+					return;
+				}
+				$.post(wsicAdmin.ajaxUrl, {
+					action: 'wsic_duplicate_clear',
+					nonce: adminNonce()
+				}).done(function (response) {
+					if (response.success) {
+						window.location.reload();
+					}
+				});
+			});
+
+			$('#wsic-duplicates-form').on('submit', function () {
+				var action = ($('#bulk-action-selector-top').val() || '-1');
+				if (action === '-1') {
+					action = ($('#bulk-action-selector-bottom').val() || '-1');
+				}
+				if (action === 'delete') {
+					return confirm(wsicAdmin.i18n.confirmBulkDelete || '');
+				}
+				return true;
+			});
 		},
 
 		runRegen: function (offset) {
@@ -788,8 +813,12 @@
 
 		runDupScan: function (offset) {
 			var self = this;
+			var $msg = $('#wsic-dup-message');
+
 			$('#wsic-dup-progress-wrap').show();
 			$('#wsic-scan-duplicates').prop('disabled', true);
+			$('#wsic-clear-duplicates').prop('disabled', true);
+			$msg.hide();
 
 			$.post(wsicAdmin.ajaxUrl, {
 				action: 'wsic_duplicate_scan',
@@ -798,6 +827,8 @@
 			}).done(function (response) {
 				if (!response.success) {
 					$('#wsic-scan-duplicates').prop('disabled', false);
+					$('#wsic-clear-duplicates').prop('disabled', false);
+					$msg.removeClass('success').addClass('error').text(wsicAdmin.i18n.error).show();
 					return;
 				}
 
@@ -809,44 +840,20 @@
 					self.runDupScan(data.offset);
 				} else {
 					$('#wsic-scan-duplicates').prop('disabled', false);
-					self.loadDuplicates();
+					$('#wsic-clear-duplicates').prop('disabled', false);
+					$msg.removeClass('error').addClass('success')
+						.text(wsicAdmin.i18n.scanCompleted || wsicAdmin.i18n.completed)
+						.show();
+					if (data.reload) {
+						window.setTimeout(function () {
+							window.location.reload();
+						}, 600);
+					}
 				}
-			});
-		},
-
-		loadDuplicates: function () {
-			$.post(wsicAdmin.ajaxUrl, {
-				action: 'wsic_duplicate_list',
-				nonce: adminNonce()
-			}).done(function (response) {
-				if (!response.success) {
-					return;
-				}
-
-				var groups = response.data.groups || [];
-				var $list = $('#wsic-duplicates-list').empty();
-
-				if (!groups.length) {
-					$list.html('<p>' + wsicAdmin.i18n.noItems + '</p>');
-					return;
-				}
-
-				var html = '<table class="wp-list-table widefat fixed striped"><thead><tr><th>تصویر</th><th>تکراری‌ها</th></tr></thead><tbody>';
-				groups.forEach(function (group) {
-					var matches = (group.matches || []).map(function (m) {
-						return m.edit_link
-							? '<a href="' + m.edit_link + '">' + $('<div>').text(m.title).html() + '</a>'
-							: $('<div>').text(m.title).html();
-					}).join(', ');
-
-					var title = group.edit_link
-						? '<a href="' + group.edit_link + '">' + $('<div>').text(group.title).html() + '</a>'
-						: $('<div>').text(group.title).html();
-
-					html += '<tr><td>' + title + '</td><td>' + matches + '</td></tr>';
-				});
-				html += '</tbody></table>';
-				$list.html(html);
+			}).fail(function () {
+				$('#wsic-scan-duplicates').prop('disabled', false);
+				$('#wsic-clear-duplicates').prop('disabled', false);
+				$msg.removeClass('success').addClass('error').text(wsicAdmin.i18n.error).show();
 			});
 		}
 	};

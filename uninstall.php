@@ -16,6 +16,7 @@ $options = array(
 	'wsic_background_failures',
 	'wsic_image_sizes_hash',
 	'wsic_thumbnail_regen_pending',
+	'wsic_duplicate_scan_results',
 );
 
 foreach ( $options as $option ) {

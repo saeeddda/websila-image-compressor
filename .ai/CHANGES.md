@@ -20,6 +20,20 @@ Format for every entry:
 
 ---
 
+## 2026-10-03 11:25 — Duplicates table default style + delete actions
+
+- **Author:** Saeed Noori
+- **Type:** edited | feature
+- **Summary:** Restored WordPress default styling for the duplicates WP_List_Table; added per-row and bulk delete (removes media attachments and updates stored scan results).
+- **Files:** `admin/class-duplicates-list-table.php`, `admin/views/duplicates-page.php`, `admin/class-admin.php`, `includes/class-duplicate-detector.php`, `assets/css/admin.css`, `assets/js/admin.js`
+
+## 2026-10-03 10:50 — Queue fixes, duplicates page, rename (2.0.2)
+
+- **Author:** Saeed Noori
+- **Type:** fix | feature
+- **Summary:** Manual enqueue respects `queue_max_items_per_run` (was hardcoded 500); scheduled cron auto-enqueues unprocessed library images and forces synchronous processing; schedule times normalized to HH:MM for stable WP-Cron args; dashboard panels no longer stick together; new «تصاویر تکراری» submenu with `WP_List_Table` and persisted scan results; plugin display name set to فشرده ساز وبسیلا.
+- **Files:** `includes/class-queue.php`, `includes/class-settings.php`, `includes/class-duplicate-detector.php`, `admin/class-admin.php`, `admin/class-duplicates-list-table.php`, `admin/views/duplicates-page.php`, `admin/views/dashboard-page.php`, `assets/css/admin.css`, `assets/js/admin.js`, `websila-image-compressor.php`, `uninstall.php`
+
 ## 2026-09-05 17:10 — Fix remaining cleanup, cron, watermark, and batch bugs (2.0.1)
 
 - **Author:** Saeed Noori

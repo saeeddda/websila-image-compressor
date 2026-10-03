@@ -267,16 +267,20 @@ class WSIC_Settings {
 		$raw_times      = $input['queue_schedule_times_text'] ?? '';
 		if ( is_string( $raw_times ) && '' !== trim( $raw_times ) ) {
 			foreach ( preg_split( '/[\r\n,]+/', $raw_times ) as $line ) {
-				$line = trim( $line );
-				if ( preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $line ) ) {
-					$schedule_times[] = $line;
+				$normalized = class_exists( 'WSIC_Queue' )
+					? WSIC_Queue::normalize_schedule_time( $line )
+					: '';
+				if ( $normalized ) {
+					$schedule_times[] = $normalized;
 				}
 			}
 		} elseif ( isset( $input['queue_schedule_times'] ) && is_array( $input['queue_schedule_times'] ) ) {
 			foreach ( $input['queue_schedule_times'] as $line ) {
-				$line = trim( sanitize_text_field( $line ) );
-				if ( preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $line ) ) {
-					$schedule_times[] = $line;
+				$normalized = class_exists( 'WSIC_Queue' )
+					? WSIC_Queue::normalize_schedule_time( sanitize_text_field( $line ) )
+					: '';
+				if ( $normalized ) {
+					$schedule_times[] = $normalized;
 				}
 			}
 		}

@@ -54,7 +54,7 @@ Dashboard batch · Queue “enqueue unprocessed” · Media metabox · List bulk
 
 Defers compression after upload. Enable under Settings → Queue; manage under **Processing Queue**. Media column shows “queued”. Uses WP-Cron and site timezone. If `DISABLE_WP_CRON` is set, real system cron must hit `wp-cron.php`.
 
-Each scheduled run processes images in a **loop** until the queue is empty or session limits are reached (`queue_max_runtime` seconds, `queue_max_items_per_run` images). Multiple daily start times are supported. Optional **auto-continue** schedules another cron tick if limits were hit but items remain.
+Each scheduled run first **enqueues unprocessed library images** (including those uploaded before the plugin was installed), then processes the queue in a **loop** until empty or session limits (`queue_max_runtime`, `queue_max_items_per_run`). Manual “enqueue unprocessed” uses the same per-run item limit. Multiple daily start times are supported (normalized `HH:MM`). Optional **auto-continue** schedules another cron tick if limits were hit but items remain.
 
 ## WooCommerce / Woodmart thumbnails?
 
@@ -66,7 +66,7 @@ Settings → Delete generated files — WebP or AVIF separately; originals stay.
 
 ## Where are logs?
 
-`wp-content/uploads/wsic-logs/wsic-YYYY-MM-DD.log` — also **Image Compressor → Logs**.
+`wp-content/uploads/wsic-logs/wsic-YYYY-MM-DD.log` — also **فشرده ساز وبسیلا → لاگ‌ها**.
 
 ## Are dashboard stats accurate?
 

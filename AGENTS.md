@@ -36,6 +36,6 @@ This is the **mother file** for AI assistants working on **Websila Image Compres
 
 ## Last sync
 
-- **When:** 2026-09-05 17:10
+- **When:** 2026-10-03 11:25
 - **Author:** Saeed Noori
-- **Summary:** v2.0.1 — format cleaner never deletes attached/size files; unique WP-Cron args per queue time; thumbnails skip watermark; WP-Cron fallback keeps regen_thumbs context; batch/queue process oversized library images.
+- **Summary:** v2.0.2 — duplicates list uses default WP table styles; row + bulk delete for duplicate attachments; prior queue/cron/dashboard/rename fixes.

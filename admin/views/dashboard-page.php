@@ -13,7 +13,6 @@
  * @var array  $queue_summary
  * @var array  $batch_failures
  * @var array|null $thumbnail_pending
- * @var int    $duplicate_count
  * @var string $background_label
  */
 
@@ -27,7 +26,7 @@ $media_progress = $total_images > 0 ? min( 100, (int) round( ( $processed_attach
 	<header class="wsic-dash-hero">
 		<div class="wsic-dash-hero__content">
 			<p class="wsic-dash-hero__eyebrow"><?php esc_html_e( 'داشبورد فشرده‌سازی تصاویر', 'websila-image-compressor' ); ?></p>
-			<h1><?php esc_html_e( 'Websila Image Compressor', 'websila-image-compressor' ); ?></h1>
+			<h1><?php esc_html_e( 'فشرده ساز وبسیلا', 'websila-image-compressor' ); ?></h1>
 			<p class="wsic-dash-hero__lead">
 				<?php esc_html_e( 'نمای کلی عملکرد بهینه‌سازی تصاویر کتابخانه رسانه.', 'websila-image-compressor' ); ?>
 			</p>
@@ -231,26 +230,6 @@ $media_progress = $total_images > 0 ? min( 100, (int) round( ( $processed_attach
 				<?php endforeach; ?>
 			</tbody>
 		</table>
-	</section>
-	<?php endif; ?>
-
-	<?php if ( WSIC_Settings::instance()->get( 'duplicate_detection_enabled' ) ) : ?>
-	<section class="wsic-dash-panel wsic-dash-panel--duplicates">
-		<div class="wsic-dash-panel__head">
-			<h2><?php esc_html_e( 'تصاویر تکراری', 'websila-image-compressor' ); ?></h2>
-			<span class="wsic-badge-info"><?php echo esc_html( number_format_i18n( $duplicate_count ) ); ?></span>
-		</div>
-		<p class="wsic-description"><?php esc_html_e( 'تصاویری که محتوای یکسانی دارند (بر اساس هش فایل).', 'websila-image-compressor' ); ?></p>
-		<div class="wsic-batch-actions">
-			<button type="button" class="button" id="wsic-scan-duplicates"><?php esc_html_e( 'اسکن کتابخانه', 'websila-image-compressor' ); ?></button>
-		</div>
-		<div class="wsic-progress-wrap" id="wsic-dup-progress-wrap" style="display:none;">
-			<div class="wsic-progress-bar">
-				<div class="wsic-progress-fill" id="wsic-dup-progress-fill" style="width:0%"></div>
-			</div>
-			<p class="wsic-progress-text" id="wsic-dup-progress-text">0%</p>
-		</div>
-		<div id="wsic-duplicates-list"></div>
 	</section>
 	<?php endif; ?>
 </div>

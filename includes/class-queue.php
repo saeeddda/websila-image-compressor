@@ -42,6 +42,13 @@ class WSIC_Queue {
 	private $logger;
 
 	/**
+	 * When true, process_row runs inline (no Action Scheduler / WP-Cron deferral).
+	 *
+	 * @var bool
+	 */
+	private $force_sync = false;
+
+	/**
 	 * Get singleton instance.
 	 *
 	 * @return WSIC_Queue
@@ -147,22 +154,29 @@ class WSIC_Queue {
 	 * Register each schedule time as its own WP-Cron event (unique args).
 	 *
 	 * WordPress will not store two events with the same hook and empty args.
+	 * Also migrates legacy empty-arg events and non-padded HH:MM args.
 	 */
 	private function maybe_migrate_cron_args() {
 		if ( ! $this->settings->get( 'queue_schedule_enabled', false ) ) {
 			return;
 		}
 
+		// Legacy event without args must be replaced with per-time events.
 		if ( wp_next_scheduled( self::CRON_HOOK ) ) {
 			$this->reschedule_cron();
 			return;
 		}
 
+		$needs_reschedule = false;
 		foreach ( $this->get_schedule_times() as $time ) {
 			if ( ! wp_next_scheduled( self::CRON_HOOK, array( $time ) ) ) {
-				$this->reschedule_cron();
-				return;
+				$needs_reschedule = true;
+				break;
 			}
+		}
+
+		if ( $needs_reschedule ) {
+			$this->reschedule_cron();
 		}
 	}
 
@@ -516,7 +530,7 @@ class WSIC_Queue {
 		$row_id        = (int) $row['id'];
 
 		$bg = WSIC_Background_Processor::instance();
-		if ( $bg->is_enabled() ) {
+		if ( ! $this->force_sync && $bg->is_enabled() ) {
 			$bg->schedule( $attachment_id, 'queue', $row_id );
 			return true;
 		}
@@ -762,36 +776,42 @@ class WSIC_Queue {
 		$total_processed = 0;
 		$total_failed    = 0;
 		$stopped_reason  = 'empty';
+		$previous_sync   = $this->force_sync;
+		$this->force_sync = true;
 
-		while ( true ) {
-			if ( $this->is_paused() ) {
-				$stopped_reason = 'paused';
-				break;
+		try {
+			while ( true ) {
+				if ( $this->is_paused() ) {
+					$stopped_reason = 'paused';
+					break;
+				}
+
+				if ( $max_runtime > 0 && ( microtime( true ) - $started_at ) >= $max_runtime ) {
+					$stopped_reason = 'time';
+					break;
+				}
+
+				if ( $max_items > 0 && ( $total_processed + $total_failed ) >= $max_items ) {
+					$stopped_reason = 'items';
+					break;
+				}
+
+				if ( 0 === $this->count( 'pending' ) ) {
+					$stopped_reason = 'empty';
+					break;
+				}
+
+				$batch = $this->process_batch( null, false );
+				$total_processed += $batch['processed'];
+				$total_failed    += $batch['failed'];
+
+				if ( 0 === $batch['processed'] && 0 === $batch['failed'] ) {
+					$stopped_reason = 'stalled';
+					break;
+				}
 			}
-
-			if ( $max_runtime > 0 && ( microtime( true ) - $started_at ) >= $max_runtime ) {
-				$stopped_reason = 'time';
-				break;
-			}
-
-			if ( $max_items > 0 && ( $total_processed + $total_failed ) >= $max_items ) {
-				$stopped_reason = 'items';
-				break;
-			}
-
-			if ( 0 === $this->count( 'pending' ) ) {
-				$stopped_reason = 'empty';
-				break;
-			}
-
-			$batch = $this->process_batch( null, false );
-			$total_processed += $batch['processed'];
-			$total_failed    += $batch['failed'];
-
-			if ( 0 === $batch['processed'] && 0 === $batch['failed'] ) {
-				$stopped_reason = 'stalled';
-				break;
-			}
+		} finally {
+			$this->force_sync = $previous_sync;
 		}
 
 		$remaining = $this->count( 'pending' );
@@ -871,7 +891,8 @@ class WSIC_Queue {
 	 * @param string $scheduled_time Optional HH:MM from a unique daily event.
 	 */
 	public function cron_process( $scheduled_time = '' ) {
-		unset( $scheduled_time );
+		$scheduled_time = is_string( $scheduled_time ) ? self::normalize_schedule_time( $scheduled_time ) : '';
+
 		if ( $this->is_paused() ) {
 			return;
 		}
@@ -887,6 +908,26 @@ class WSIC_Queue {
 			return;
 		}
 
+		$this->logger->info(
+			'Queue cron started',
+			$scheduled_time ? sprintf( 'Scheduled slot %s', $scheduled_time ) : 'Continue tick',
+			array( 'step' => 'queue', 'slot' => $scheduled_time )
+		);
+
+		// Pull pre-existing library images into the queue before processing.
+		$enqueue_limit = (int) $this->settings->get( 'queue_max_items_per_run', 500 );
+		if ( $enqueue_limit <= 0 ) {
+			$enqueue_limit = 500;
+		}
+		$enqueued = $this->enqueue_unprocessed( $enqueue_limit );
+		if ( $enqueued > 0 ) {
+			$this->logger->info(
+				'Queue cron enqueued library images',
+				sprintf( 'Added %d unprocessed attachment(s)', $enqueued ),
+				array( 'step' => 'queue', 'count' => $enqueued )
+			);
+		}
+
 		$result = $this->process_session();
 
 		$auto_continue = (bool) $this->settings->get( 'queue_auto_continue', true );
@@ -899,6 +940,21 @@ class WSIC_Queue {
 	}
 
 	/**
+	 * Normalize HH:MM to zero-padded 24h form (e.g. 2:00 → 02:00).
+	 *
+	 * @param string $time Raw time.
+	 * @return string Empty string if invalid.
+	 */
+	public static function normalize_schedule_time( $time ) {
+		$time = trim( (string) $time );
+		if ( ! preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $time, $m ) ) {
+			return '';
+		}
+
+		return sprintf( '%02d:%02d', (int) $m[1], (int) $m[2] );
+	}
+
+	/**
 	 * Configured schedule times (HH:MM).
 	 *
 	 * @return array
@@ -906,15 +962,15 @@ class WSIC_Queue {
 	public function get_schedule_times() {
 		$times = $this->settings->get( 'queue_schedule_times' );
 		if ( ! is_array( $times ) || empty( $times ) ) {
-			$fallback = $this->settings->get( 'queue_schedule_time', '02:00' );
-			return array( is_string( $fallback ) ? $fallback : '02:00' );
+			$fallback = self::normalize_schedule_time( $this->settings->get( 'queue_schedule_time', '02:00' ) );
+			return array( $fallback ? $fallback : '02:00' );
 		}
 
 		$valid = array();
 		foreach ( $times as $time ) {
-			$time = trim( (string) $time );
-			if ( preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $time ) ) {
-				$valid[] = $time;
+			$normalized = self::normalize_schedule_time( $time );
+			if ( $normalized ) {
+				$valid[] = $normalized;
 			}
 		}
 
@@ -949,14 +1005,15 @@ class WSIC_Queue {
 			$time  = $times[0];
 		}
 
-		if ( ! preg_match( '/^([01]?\d|2[0-3]):([0-5]\d)$/', $time, $m ) ) {
-			$time = '02:00';
-			$m    = array( '02:00', '02', '00' );
+		$normalized = self::normalize_schedule_time( $time );
+		if ( ! $normalized ) {
+			$normalized = '02:00';
 		}
+		$parts = array_map( 'intval', explode( ':', $normalized ) );
 
-		$tz      = wp_timezone();
-		$now     = new DateTimeImmutable( 'now', $tz );
-		$today   = $now->setTime( (int) $m[1], (int) $m[2], 0 );
+		$tz        = wp_timezone();
+		$now       = new DateTimeImmutable( 'now', $tz );
+		$today     = $now->setTime( $parts[0], $parts[1], 0 );
 		$candidate = $today;
 
 		if ( $candidate <= $now ) {
@@ -1156,23 +1213,59 @@ class WSIC_Queue {
 	}
 
 	/**
-	 * Enqueue all unprocessed media library images.
+	 * Enqueue unprocessed media library images not already pending/processing.
 	 *
 	 * @param int $limit Max to enqueue in one call.
-	 * @return int Number enqueued.
+	 * @return int Number newly enqueued.
 	 */
 	public function enqueue_unprocessed( $limit = 200 ) {
-		$ids = WSIC_Batch_Optimizer::instance()->get_unprocessed_batch( $limit, 0 );
-		$n   = 0;
+		global $wpdb;
+
+		$limit = max( 1, (int) $limit );
+		$table = $this->table_name();
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$active = $wpdb->get_col(
+			"SELECT attachment_id FROM {$table} WHERE status IN ('pending','processing')"
+		);
+		$active = array_map( 'intval', (array) $active );
+		$active_lookup = array_fill_keys( $active, true );
+
+		// Fetch extra rows so already-queued IDs do not consume the limit.
+		$fetch = $limit + count( $active );
+		$ids   = WSIC_Batch_Optimizer::instance()->get_unprocessed_batch( $fetch, 0 );
+		$n     = 0;
 
 		foreach ( $ids as $id ) {
+			if ( $n >= $limit ) {
+				break;
+			}
+			if ( isset( $active_lookup[ $id ] ) ) {
+				continue;
+			}
+
 			$result = $this->enqueue( $id );
 			if ( ! is_wp_error( $result ) ) {
 				$n++;
+				$active_lookup[ $id ] = true;
 			}
 		}
 
 		return $n;
+	}
+
+	/**
+	 * Limit used when manually enqueueing unprocessed images (from settings).
+	 *
+	 * @return int
+	 */
+	public function get_enqueue_limit() {
+		$limit = (int) $this->settings->get( 'queue_max_items_per_run', 500 );
+		if ( $limit <= 0 ) {
+			return 1000;
+		}
+
+		return min( 5000, $limit );
 	}
 
 	/**
@@ -1344,7 +1437,8 @@ class WSIC_Queue {
 	 */
 	public function ajax_enqueue_unprocessed() {
 		$this->assert_ajax();
-		$n = $this->enqueue_unprocessed( 500 );
+		$limit = $this->get_enqueue_limit();
+		$n     = $this->enqueue_unprocessed( $limit );
 		wp_send_json_success( array(
 			'message' => sprintf(
 				/* translators: %d: count */

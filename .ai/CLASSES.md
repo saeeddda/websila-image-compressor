@@ -71,7 +71,9 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 
 - Custom table; enqueue, claim, process, retry, priority, pause/resume.
 - Reclaims `processing` rows older than 15 minutes.
-- WP-Cron schedule by time + weekdays; each time is a unique cron event; optional auto-continue until empty.
+- WP-Cron schedule by time + weekdays; each time is a unique cron event; times normalized to `HH:MM`; optional auto-continue until empty.
+- Cron auto-enqueues unprocessed library images before processing; `process_session()` runs synchronously.
+- Manual enqueue uses `queue_max_items_per_run` (skips already pending/processing).
 - Admin AJAX for all queue UI actions; `get_summary()` for dashboard.
 
 ## Delivery & media UX
@@ -102,7 +104,12 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 ### `WSIC_Duplicate_Detector`
 
 - SHA-256 of the **uncompressed** file (captured on `wp_handle_upload` priority 5).
-- Upload block / warn (admin notice) / log; dashboard duplicate scan/list.
+- Upload block / warn (admin notice) / log.
+- Persists scan results in `wsic_duplicate_scan_results`; admin page uses `WSIC_Duplicates_List_Table`.
+
+### `WSIC_Duplicates_List_Table`
+
+- Extends `WP_List_Table` for the duplicates submenu (`wsic-duplicates`).
 
 ### `WSIC_Media_Library`
 
@@ -114,7 +121,7 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 
 ### `WSIC_Admin`
 
-- Top-level menu **Image Compressor** + subpages.
+- Top-level menu **فشرده ساز وبسیلا** + subpages (dashboard, settings, queue, duplicates, logs).
 - Registers settings group; enqueues `admin.css` / `admin.js` + localized strings.
 - Render methods include views and assemble data for templates.
 - AJAX `wsic_save_settings` persists the settings form without a page reload.

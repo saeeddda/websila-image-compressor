@@ -12,9 +12,10 @@ defined( 'ABSPATH' ) || exit;
  */
 class WSIC_Duplicate_Detector {
 
-	const META_HASH       = '_wsic_file_hash';
-	const META_DUPLICATES = '_wsic_duplicate_of';
+	const META_HASH        = '_wsic_file_hash';
+	const META_DUPLICATES  = '_wsic_duplicate_of';
 	const NOTICE_TRANSIENT = 'wsic_duplicate_notices';
+	const RESULTS_OPTION   = 'wsic_duplicate_scan_results';
 
 	/**
 	 * Singleton instance.
@@ -69,6 +70,7 @@ class WSIC_Duplicate_Detector {
 		add_action( 'admin_notices', array( $this, 'render_duplicate_notices' ) );
 		add_action( 'wp_ajax_wsic_duplicate_list', array( $this, 'ajax_list' ) );
 		add_action( 'wp_ajax_wsic_duplicate_scan', array( $this, 'ajax_scan' ) );
+		add_action( 'wp_ajax_wsic_duplicate_clear', array( $this, 'ajax_clear' ) );
 	}
 
 	/**
@@ -312,27 +314,49 @@ class WSIC_Duplicate_Detector {
 	/**
 	 * Get duplicate groups for admin display.
 	 *
-	 * @param int $limit Max groups.
+	 * @param int  $limit Max groups (0 = no limit).
+	 * @param bool $from_live Query post meta instead of stored scan.
 	 * @return array
 	 */
-	public function get_duplicate_groups( $limit = 20 ) {
+	public function get_duplicate_groups( $limit = 20, $from_live = true ) {
+		if ( ! $from_live ) {
+			$stored = $this->get_stored_results();
+			$groups = $stored['groups'] ?? array();
+			if ( $limit > 0 ) {
+				return array_slice( $groups, 0, $limit );
+			}
+			return $groups;
+		}
+
 		global $wpdb;
 
-		$rows = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT post_id, meta_value FROM {$wpdb->postmeta}
-				WHERE meta_key = %s
-				ORDER BY post_id DESC
-				LIMIT %d",
-				self::META_DUPLICATES,
-				$limit
-			),
-			ARRAY_A
-		);
+		if ( $limit > 0 ) {
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT post_id, meta_value FROM {$wpdb->postmeta}
+					WHERE meta_key = %s
+					ORDER BY post_id DESC
+					LIMIT %d",
+					self::META_DUPLICATES,
+					$limit
+				),
+				ARRAY_A
+			);
+		} else {
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT post_id, meta_value FROM {$wpdb->postmeta}
+					WHERE meta_key = %s
+					ORDER BY post_id DESC",
+					self::META_DUPLICATES
+				),
+				ARRAY_A
+			);
+		}
 
 		$groups = array();
 
-		foreach ( $rows as $row ) {
+		foreach ( (array) $rows as $row ) {
 			$attachment_id = (int) $row['post_id'];
 			$matches       = maybe_unserialize( $row['meta_value'] );
 			if ( ! is_array( $matches ) ) {
@@ -343,7 +367,7 @@ class WSIC_Duplicate_Detector {
 				'attachment_id' => $attachment_id,
 				'title'         => get_the_title( $attachment_id ) ?: sprintf( '#%d', $attachment_id ),
 				'edit_link'     => get_edit_post_link( $attachment_id, 'raw' ),
-				'thumb'         => wp_get_attachment_image( $attachment_id, array( 60, 60 ), true ),
+				'hash'          => (string) get_post_meta( $attachment_id, self::META_HASH, true ),
 				'matches'       => array_map(
 					function ( $id ) {
 						return array(
@@ -358,6 +382,140 @@ class WSIC_Duplicate_Detector {
 		}
 
 		return $groups;
+	}
+
+	/**
+	 * Default structure for persisted scan results.
+	 *
+	 * @return array
+	 */
+	public static function get_default_results() {
+		return array(
+			'groups'       => array(),
+			'count'        => 0,
+			'last_scan'    => 0,
+			'last_indexed' => 0,
+		);
+	}
+
+	/**
+	 * Get persisted scan results.
+	 *
+	 * @return array
+	 */
+	public function get_stored_results() {
+		$stored = get_option( self::RESULTS_OPTION, array() );
+		if ( ! is_array( $stored ) ) {
+			$stored = array();
+		}
+
+		return wp_parse_args( $stored, self::get_default_results() );
+	}
+
+	/**
+	 * Persist current live duplicate groups after a full scan.
+	 *
+	 * @param int $indexed Total attachments indexed in the scan.
+	 * @return array Stored payload.
+	 */
+	public function persist_scan_results( $indexed = 0 ) {
+		$groups = $this->get_duplicate_groups( 0, true );
+		$payload = array(
+			'groups'       => $groups,
+			'count'        => count( $groups ),
+			'last_scan'    => time(),
+			'last_indexed' => absint( $indexed ),
+		);
+
+		update_option( self::RESULTS_OPTION, $payload, false );
+
+		return $payload;
+	}
+
+	/**
+	 * Clear persisted scan results.
+	 */
+	public function clear_stored_results() {
+		delete_option( self::RESULTS_OPTION );
+	}
+
+	/**
+	 * Delete attachments and refresh stored duplicate results.
+	 *
+	 * @param array $attachment_ids Attachment IDs.
+	 * @return int Number successfully deleted.
+	 */
+	public function delete_attachments( array $attachment_ids ) {
+		$deleted = 0;
+		$ids     = array_values( array_unique( array_filter( array_map( 'absint', $attachment_ids ) ) ) );
+
+		foreach ( $ids as $attachment_id ) {
+			if ( ! $attachment_id || 'attachment' !== get_post_type( $attachment_id ) ) {
+				continue;
+			}
+
+			if ( ! current_user_can( 'delete_post', $attachment_id ) ) {
+				continue;
+			}
+
+			$result = wp_delete_attachment( $attachment_id, true );
+			if ( $result ) {
+				$deleted++;
+			}
+		}
+
+		if ( $deleted > 0 ) {
+			$this->refresh_stored_results_after_delete( $ids );
+		}
+
+		return $deleted;
+	}
+
+	/**
+	 * Remove deleted IDs from stored scan results and related meta.
+	 *
+	 * @param array $deleted_ids Deleted attachment IDs.
+	 */
+	private function refresh_stored_results_after_delete( array $deleted_ids ) {
+		$deleted_lookup = array_fill_keys( array_map( 'absint', $deleted_ids ), true );
+		$stored         = $this->get_stored_results();
+		$groups         = $stored['groups'] ?? array();
+		$new_groups     = array();
+
+		foreach ( $groups as $group ) {
+			$attachment_id = (int) ( $group['attachment_id'] ?? 0 );
+			if ( isset( $deleted_lookup[ $attachment_id ] ) ) {
+				continue;
+			}
+
+			$matches = array();
+			foreach ( (array) ( $group['matches'] ?? array() ) as $match ) {
+				$mid = (int) ( $match['id'] ?? 0 );
+				if ( $mid && ! isset( $deleted_lookup[ $mid ] ) ) {
+					$matches[] = $match;
+				}
+			}
+
+			if ( empty( $matches ) ) {
+				delete_post_meta( $attachment_id, self::META_DUPLICATES );
+				continue;
+			}
+
+			$group['matches'] = $matches;
+			$new_groups[]     = $group;
+
+			$match_ids = array_map(
+				static function ( $match ) {
+					return (int) ( $match['id'] ?? 0 );
+				},
+				$matches
+			);
+			update_post_meta( $attachment_id, self::META_DUPLICATES, $match_ids );
+		}
+
+		$stored['groups'] = $new_groups;
+		$stored['count']  = count( $new_groups );
+		update_option( self::RESULTS_OPTION, $stored, false );
 	}
 
 	/**
@@ -401,7 +559,7 @@ class WSIC_Duplicate_Detector {
 	}
 
 	/**
-	 * AJAX: list duplicate groups.
+	 * AJAX: list duplicate groups (stored results preferred).
 	 */
 	public function ajax_list() {
 		check_ajax_referer( 'wsic_admin_nonce', 'nonce' );
@@ -410,9 +568,12 @@ class WSIC_Duplicate_Detector {
 			wp_send_json_error( array( 'message' => __( 'دسترسی غیرمجاز.', 'websila-image-compressor' ) ) );
 		}
 
+		$stored = $this->get_stored_results();
+
 		wp_send_json_success( array(
-			'groups' => $this->get_duplicate_groups( 30 ),
-			'count'  => $this->count_duplicates(),
+			'groups'    => $stored['groups'],
+			'count'     => (int) $stored['count'],
+			'last_scan' => (int) $stored['last_scan'],
 		) );
 	}
 
@@ -438,6 +599,11 @@ class WSIC_Duplicate_Detector {
 
 		$new_offset = $offset + $result['indexed'];
 		$completed  = $new_offset >= $total || $result['indexed'] < $limit;
+		$stored     = null;
+
+		if ( $completed ) {
+			$stored = $this->persist_scan_results( $new_offset );
+		}
 
 		wp_send_json_success( array(
 			'completed'  => $completed,
@@ -446,6 +612,25 @@ class WSIC_Duplicate_Detector {
 			'offset'     => $new_offset,
 			'total'      => $total,
 			'progress'   => $total > 0 ? min( 100, round( ( $new_offset / $total ) * 100, 1 ) ) : 100,
+			'count'      => $stored ? (int) $stored['count'] : $this->count_duplicates(),
+			'reload'     => (bool) $completed,
+		) );
+	}
+
+	/**
+	 * AJAX: clear stored duplicate scan results.
+	 */
+	public function ajax_clear() {
+		check_ajax_referer( 'wsic_admin_nonce', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'message' => __( 'دسترسی غیرمجاز.', 'websila-image-compressor' ) ) );
+		}
+
+		$this->clear_stored_results();
+
+		wp_send_json_success( array(
+			'message' => __( 'لیست تصاویر تکراری پاک شد.', 'websila-image-compressor' ),
 		) );
 	}
 }

@@ -21,7 +21,7 @@ $settings_tabs = array(
 );
 ?>
 <div class="wrap wsic-wrap wsic-wrap--settings">
-	<h1><?php esc_html_e( 'تنظیمات Image Compressor', 'websila-image-compressor' ); ?></h1>
+	<h1><?php esc_html_e( 'تنظیمات فشرده ساز وبسیلا', 'websila-image-compressor' ); ?></h1>
 
 	<nav class="wsic-settings-tabs" role="tablist" aria-label="<?php esc_attr_e( 'بخش‌های تنظیمات', 'websila-image-compressor' ); ?>">
 		<?php
@@ -485,7 +485,7 @@ $settings_tabs = array(
 						<th scope="row"><?php esc_html_e( 'حداکثر تصاویر هر اجرا', 'websila-image-compressor' ); ?></th>
 						<td>
 							<input type="number" name="wsic[queue_max_items_per_run]" value="<?php echo esc_attr( $settings['queue_max_items_per_run'] ?? 500 ); ?>" min="0" max="5000" class="small-text">
-							<p class="description"><?php esc_html_e( 'سقف تعداد تصاویر در یک اجرای صف. پیش‌فرض: 500. 0 = بدون محدودیت تعداد.', 'websila-image-compressor' ); ?></p>
+							<p class="description"><?php esc_html_e( 'سقف تعداد تصاویر در یک اجرای صف و همچنین سقف افزودن دستی تصاویر پردازش‌نشده به صف. پیش‌فرض: 500. 0 = بدون محدودیت تعداد (در افزودن دستی تا ۱۰۰۰ در هر کلیک).', 'websila-image-compressor' ); ?></p>
 						</td>
 					</tr>
 					<tr>
@@ -643,10 +643,15 @@ $settings_tabs = array(
 						<td>
 							<?php $dup_action = $settings['duplicate_action'] ?? 'warn'; ?>
 							<select name="wsic[duplicate_action]">
-								<option value="warn" <?php selected( $dup_action, 'warn' ); ?>><?php esc_html_e( 'اجازه آپلود + ثبت در داشبورد', 'websila-image-compressor' ); ?></option>
+								<option value="warn" <?php selected( $dup_action, 'warn' ); ?>><?php esc_html_e( 'اجازه آپلود + هشدار ادمین', 'websila-image-compressor' ); ?></option>
 								<option value="block" <?php selected( $dup_action, 'block' ); ?>><?php esc_html_e( 'مسدود کردن آپلود', 'websila-image-compressor' ); ?></option>
 								<option value="log" <?php selected( $dup_action, 'log' ); ?>><?php esc_html_e( 'فقط ثبت در لاگ', 'websila-image-compressor' ); ?></option>
 							</select>
+							<p class="description">
+								<a href="<?php echo esc_url( admin_url( 'admin.php?page=wsic-duplicates' ) ); ?>">
+									<?php esc_html_e( 'صفحه اسکن و لیست تصاویر تکراری', 'websila-image-compressor' ); ?>
+								</a>
+							</p>
 						</td>
 					</tr>
 				</table>

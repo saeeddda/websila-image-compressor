@@ -53,6 +53,12 @@
 	margin-inline: auto;
 }
 
+.wsic-wrap.full-width {
+	max-width: unset !important;
+	margin-inline: unset !important;
+	margin: 10px 2px 0 20px !important;
+}
+
 .wsic-wrap > h1 {
 	position: relative;
 	margin: 0 0 24px;
@@ -780,6 +786,33 @@
 	background: #f8fafc;
 }
 
+/* Duplicates list: keep WordPress default list-table look */
+.wsic-duplicates-page .wp-list-table.widefat {
+	border-radius: 0;
+	overflow: visible;
+	border-color: #c3c4c7;
+	box-shadow: none;
+}
+
+.wsic-duplicates-page .wp-list-table.widefat thead th,
+.wsic-duplicates-page .wp-list-table.widefat tfoot th {
+	background: #fff;
+	font-weight: 400;
+	color: #2c3338;
+}
+
+.wsic-duplicates-page .wp-list-table.widefat tbody tr:hover {
+	background: inherit;
+}
+
+.wsic-duplicates-page .wp-list-table .column-thumb {
+	width: 60px;
+}
+
+.wsic-duplicates-page .wp-list-table .column-hash {
+	width: 120px;
+}
+
 .wsic-wrap .notice {
 	border-radius: var(--wsic-radius-sm);
 	margin: 0 0 18px;
@@ -820,6 +853,19 @@
 
 .wsic-dashboard {
 	max-width: 1100px;
+	display: flex;
+	flex-direction: column;
+	gap: 22px;
+}
+
+.wsic-dashboard > .wsic-dash-hero,
+.wsic-dashboard > .wsic-dash-panel,
+.wsic-dashboard > .wsic-dash-split {
+	margin-bottom: 0;
+}
+
+.wsic-dash-panel--stats {
+	margin-bottom: 0;
 }
 
 .wsic-dashboard > .wsic-dash-hero h1 {
@@ -914,10 +960,6 @@
 	border-radius: var(--wsic-radius);
 	padding: 22px 24px;
 	box-shadow: var(--wsic-shadow);
-}
-
-.wsic-dash-panel--stats {
-	margin-bottom: 22px;
 }
 
 .wsic-dash-panel__head {
