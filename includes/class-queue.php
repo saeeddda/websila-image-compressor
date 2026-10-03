@@ -1188,6 +1188,89 @@ class WSIC_Queue {
 	}
 
 	/**
+	 * Remove multiple queue items by row ID.
+	 *
+	 * @param array $ids Queue row IDs.
+	 * @return int Number removed.
+	 */
+	public function remove_items( array $ids ) {
+		$n = 0;
+		foreach ( array_unique( array_map( 'absint', $ids ) ) as $id ) {
+			if ( $id && $this->remove_item( $id ) ) {
+				$n++;
+			}
+		}
+		return $n;
+	}
+
+	/**
+	 * Retry specific queue rows (any status → pending).
+	 *
+	 * @param array $ids Queue row IDs.
+	 * @return int Number updated.
+	 */
+	public function retry_items( array $ids ) {
+		global $wpdb;
+
+		$ids = array_values( array_filter( array_unique( array_map( 'absint', $ids ) ) ) );
+		if ( empty( $ids ) ) {
+			return 0;
+		}
+
+		$table = $this->table_name();
+		$now   = current_time( 'mysql' );
+		$n     = 0;
+
+		foreach ( $ids as $id ) {
+			$row = $wpdb->get_row(
+				$wpdb->prepare( "SELECT attachment_id FROM {$table} WHERE id = %d", $id ),
+				ARRAY_A
+			);
+			if ( ! $row ) {
+				continue;
+			}
+
+			$updated = $wpdb->update(
+				$table,
+				array(
+					'status'        => 'pending',
+					'attempts'      => 0,
+					'error_message' => null,
+					'updated_at'    => $now,
+					'processed_at'  => null,
+				),
+				array( 'id' => $id ),
+				array( '%s', '%d', '%s', '%s', '%s' ),
+				array( '%d' )
+			);
+
+			if ( false !== $updated ) {
+				update_post_meta( (int) $row['attachment_id'], '_wsic_queue_status', 'pending' );
+				$n++;
+			}
+		}
+
+		return $n;
+	}
+
+	/**
+	 * Set priority for multiple queue rows.
+	 *
+	 * @param array $ids      Queue row IDs.
+	 * @param int   $priority Priority 0–100.
+	 * @return int Number updated.
+	 */
+	public function set_items_priority( array $ids, $priority = 100 ) {
+		$n = 0;
+		foreach ( array_unique( array_map( 'absint', $ids ) ) as $id ) {
+			if ( $id && $this->set_priority( $id, $priority ) ) {
+				$n++;
+			}
+		}
+		return $n;
+	}
+
+	/**
 	 * Set item priority.
 	 *
 	 * @param int $id       Queue row ID.

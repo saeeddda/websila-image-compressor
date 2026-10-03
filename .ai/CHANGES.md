@@ -20,6 +20,20 @@ Format for every entry:
 
 ---
 
+## 2026-10-03 12:00 — Queue panel stats + native tablenav fixes
+
+- **Author:** Saeed Noori
+- **Type:** fix | edited
+- **Summary:** Replaced KPI-style queue stats with a compact status line; restored native WP bulk-actions dropdown and tablenav pagination (CSS overrides were breaking them).
+- **Files:** `admin/views/queue-page.php`, `admin/class-queue-list-table.php`, `assets/css/admin.css`
+
+## 2026-10-03 11:55 — Redesign queue page with WP_List_Table
+
+- **Author:** Saeed Noori
+- **Type:** edited | feature
+- **Summary:** Compact single-panel status+controls layout; queue items use default-styled WP_List_Table with row/bulk remove, retry, and high-priority actions.
+- **Files:** `admin/views/queue-page.php`, `admin/class-queue-list-table.php`, `admin/class-admin.php`, `includes/class-queue.php`, `assets/css/admin.css`, `assets/js/admin.js`
+
 ## 2026-10-03 11:40 — Fix duplicates rescan re-listing same pairs
 
 - **Author:** Saeed Noori

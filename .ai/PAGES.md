@@ -40,8 +40,10 @@ Menu root: **فشرده ساز وبسیلا** (`dashicons-images-alt2`, position
 
 ### Processing Queue
 
-- Live status, process now, pause/resume, enqueue unprocessed, retry failed.
-- Clear pending, priority/remove item list (AJAX via `WSIC_Queue`).
+- Compact status + controls in one panel (`admin/views/queue-page.php`).
+- Items listed with `WSIC_Queue_List_Table` (`WP_List_Table`), default WP styles.
+- Row actions: edit, retry, priority high, remove. Bulk: remove, retry, priority high.
+- Top controls still use AJAX (`WSIC_Queue`) for process/pause/resume/enqueue/clear.
 
 ### Duplicates
 

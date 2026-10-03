@@ -232,7 +232,6 @@
 	var QueueManager = {
 		running: false,
 		stopped: false,
-		page: 1,
 		initialPending: 0,
 
 		init: function () {
@@ -241,7 +240,6 @@
 			}
 
 			this.bindEvents();
-			this.loadList();
 		},
 
 		bindEvents: function () {
@@ -259,67 +257,40 @@
 			});
 
 			$('#wsic-queue-pause').on('click', function () {
-				self.post('wsic_queue_pause');
+				self.post('wsic_queue_pause', {}, true);
 			});
 
 			$('#wsic-queue-resume').on('click', function () {
-				self.post('wsic_queue_resume');
+				self.post('wsic_queue_resume', {}, true);
 			});
 
 			$('#wsic-queue-clear').on('click', function () {
 				if (confirm(wsicAdmin.i18n.confirmClearQueue)) {
-					self.post('wsic_queue_clear');
+					self.post('wsic_queue_clear', {}, true);
 				}
 			});
 
 			$('#wsic-queue-retry-failed').on('click', function () {
-				self.post('wsic_queue_retry_failed');
+				self.post('wsic_queue_retry_failed', {}, true);
 			});
 
 			$('#wsic-queue-enqueue-all').on('click', function () {
-				self.post('wsic_queue_enqueue_unprocessed');
+				self.post('wsic_queue_enqueue_unprocessed', {}, true);
 			});
 
-			$('#wsic-queue-refresh, #wsic-queue-status-filter').on('change click', function (e) {
-				if (e.type === 'click' && this.id === 'wsic-queue-status-filter') {
-					return;
+			$('#wsic-queue-items-form').on('submit', function () {
+				var action = ($('#bulk-action-selector-top').val() || '-1');
+				if (action === '-1') {
+					action = ($('#bulk-action-selector-bottom').val() || '-1');
 				}
-				self.page = 1;
-				self.loadList();
-			});
-
-			$('#wsic-queue-status-filter').on('change', function () {
-				self.page = 1;
-				self.loadList();
-			});
-
-			$(document).on('click', '.wsic-queue-remove', function () {
-				if (!confirm(wsicAdmin.i18n.confirmRemoveItem)) {
-					return;
+				if (action === 'remove') {
+					return confirm(wsicAdmin.i18n.confirmRemoveItem || '');
 				}
-				var id = $(this).data('id');
-				self.post('wsic_queue_remove_item', { id: id }, function () {
-					self.loadList();
-				});
-			});
-
-			$(document).on('click', '.wsic-queue-save-priority', function () {
-				var $row = $(this).closest('tr');
-				var id = $(this).data('id');
-				var priority = $row.find('.wsic-queue-priority-input').val();
-				self.post('wsic_queue_set_priority', { id: id, priority: priority }, function () {
-					self.showMessage(wsicAdmin.i18n.priorityUpdated, 'success');
-					self.loadList();
-				});
-			});
-
-			$(document).on('click', '.wsic-queue-page-btn', function () {
-				self.page = parseInt($(this).data('page'), 10) || 1;
-				self.loadList();
+				return true;
 			});
 		},
 
-		post: function (action, extra, cb) {
+		post: function (action, extra, reloadOnSuccess) {
 			var self = this;
 			var data = $.extend({
 				action: action,
@@ -338,9 +309,10 @@
 					if (response.data.message) {
 						self.showMessage(response.data.message, 'success');
 					}
-					self.loadList();
-					if (typeof cb === 'function') {
-						cb(response);
+					if (reloadOnSuccess) {
+						window.setTimeout(function () {
+							window.location.reload();
+						}, 400);
 					}
 				})
 				.fail(function () {
@@ -349,7 +321,6 @@
 		},
 
 		startManual: function () {
-			var self = this;
 			this.running = true;
 			this.stopped = false;
 			this.initialPending = parseInt($('#wsic-q-pending').text().replace(/[^\d]/g, ''), 10) || 0;
@@ -410,14 +381,15 @@
 			this.updateProgress(100);
 			this.resetProcessUI();
 			this.showMessage(message || wsicAdmin.i18n.completed, 'success');
-			this.loadList();
+			window.setTimeout(function () {
+				window.location.reload();
+			}, 600);
 		},
 
 		handleProcessError: function (message) {
 			this.running = false;
 			this.resetProcessUI();
 			this.showMessage(message, 'error');
-			this.loadList();
 		},
 
 		resetProcessUI: function () {
@@ -439,11 +411,11 @@
 
 			var $paused = $('#wsic-q-paused-badge');
 			if (summary.paused) {
-				$paused.removeClass('wsic-badge-success').addClass('wsic-badge-error').text(wsicAdmin.i18n.paused);
+				$paused.text(wsicAdmin.i18n.paused);
 				$('#wsic-queue-pause').prop('disabled', true);
 				$('#wsic-queue-resume').prop('disabled', false);
 			} else {
-				$paused.removeClass('wsic-badge-error').addClass('wsic-badge-success').text(wsicAdmin.i18n.ready);
+				$paused.text(wsicAdmin.i18n.ready);
 				$('#wsic-queue-pause').prop('disabled', false);
 				$('#wsic-queue-resume').prop('disabled', true);
 			}
@@ -451,89 +423,6 @@
 			if (summary.state && summary.state.last_message) {
 				$('#wsic-q-last-message').text(summary.state.last_message);
 			}
-		},
-
-		statusLabel: function (status) {
-			var map = {
-				pending: wsicAdmin.i18n.statusPending,
-				processing: wsicAdmin.i18n.statusProcessing,
-				completed: wsicAdmin.i18n.statusCompleted,
-				failed: wsicAdmin.i18n.statusFailed
-			};
-			return map[status] || status;
-		},
-
-		loadList: function () {
-			var self = this;
-			var status = $('#wsic-queue-status-filter').val() || '';
-
-			$.post(wsicAdmin.ajaxUrl, {
-				action: 'wsic_queue_list',
-				nonce: queueNonce(),
-				status: status,
-				page: this.page
-			})
-				.done(function (response) {
-					if (!response.success) {
-						return;
-					}
-
-					if (response.data.summary) {
-						self.updateSummary(response.data.summary);
-					}
-
-					var items = response.data.items || [];
-					var $tbody = $('#wsic-queue-tbody');
-					$tbody.empty();
-
-					if (!items.length) {
-						$tbody.append('<tr><td colspan="7">' + wsicAdmin.i18n.noItems + '</td></tr>');
-						$('#wsic-queue-pagination').empty();
-						return;
-					}
-
-					items.forEach(function (item) {
-						var title = item.edit_link
-							? '<a href="' + item.edit_link + '">' + $('<div>').text(item.title).html() + '</a>'
-							: $('<div>').text(item.title).html();
-						var errorCell = item.error_message
-							? '<span class="wsic-queue-error" title="' + $('<div>').text(item.error_message).html() + '">' + $('<div>').text(item.error_message).html() + '</span>'
-							: '—';
-						var badgeClass = 'wsic-media-pending';
-						if (item.status === 'completed') {
-							badgeClass = 'wsic-media-done';
-						} else if (item.status === 'failed') {
-							badgeClass = 'wsic-queue-failed';
-						} else if (item.status === 'processing') {
-							badgeClass = 'wsic-queue-processing';
-						}
-
-						var row = '<tr>' +
-							'<td>' + title + '</td>' +
-							'<td><span class="wsic-media-badge ' + badgeClass + '">' + self.statusLabel(item.status) + '</span></td>' +
-							'<td><input type="number" class="small-text wsic-queue-priority-input" min="0" max="100" value="' + item.priority + '"> ' +
-							'<button type="button" class="button button-small wsic-queue-save-priority" data-id="' + item.id + '">' + wsicAdmin.i18n.savePriority + '</button></td>' +
-							'<td>' + item.attempts + '</td>' +
-							'<td>' + errorCell + '</td>' +
-							'<td>' + $('<div>').text(item.created_at || '').html() + '</td>' +
-							'<td><button type="button" class="button button-small wsic-queue-remove" data-id="' + item.id + '">' + wsicAdmin.i18n.remove + '</button></td>' +
-							'</tr>';
-						$tbody.append(row);
-					});
-
-					var total = response.data.total || 0;
-					var perPage = 20;
-					var pages = Math.ceil(total / perPage);
-					var $pager = $('#wsic-queue-pagination').empty();
-					if (pages > 1) {
-						for (var p = 1; p <= pages; p++) {
-							var cls = p === self.page ? 'button button-primary' : 'button';
-							$pager.append(
-								'<button type="button" class="' + cls + ' wsic-queue-page-btn" data-page="' + p + '">' + p + '</button> '
-							);
-						}
-					}
-				});
 		},
 
 		showMessage: function (text, type) {

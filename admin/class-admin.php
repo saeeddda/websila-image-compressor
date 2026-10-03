@@ -369,10 +369,103 @@ class WSIC_Admin {
 			return;
 		}
 
-		$summary  = WSIC_Queue::instance()->get_summary();
+		require_once WSIC_PLUGIN_DIR . 'admin/class-queue-list-table.php';
+
+		$queue   = WSIC_Queue::instance();
+		$notice  = $this->process_queue_list_actions( $queue );
+		$summary = $queue->get_summary();
 		$settings = WSIC_Settings::instance()->get_all();
 
+		if ( '' === $notice && ! empty( $_GET['wsic_notice'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$notice = sanitize_text_field( wp_unslash( $_GET['wsic_notice'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		}
+
+		$status = isset( $_REQUEST['status'] ) ? sanitize_key( wp_unslash( $_REQUEST['status'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( ! in_array( $status, array( 'pending', 'processing', 'completed', 'failed' ), true ) ) {
+			$status = '';
+		}
+
+		$list_table = new WSIC_Queue_List_Table(
+			array(
+				'status' => $status,
+				'counts' => $summary['counts'] ?? array(),
+			)
+		);
+
 		include WSIC_PLUGIN_DIR . 'admin/views/queue-page.php';
+	}
+
+	/**
+	 * Handle queue list row/bulk actions.
+	 *
+	 * @param WSIC_Queue $queue Queue instance.
+	 * @return string Notice message.
+	 */
+	private function process_queue_list_actions( WSIC_Queue $queue ) {
+		$action = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( ( ! $action || '-1' === $action ) && isset( $_REQUEST['action2'] ) ) {
+			$action = sanitize_key( wp_unslash( $_REQUEST['action2'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		}
+
+		if ( ! in_array( $action, array( 'remove', 'retry', 'priority_high' ), true ) ) {
+			return '';
+		}
+
+		$ids     = array();
+		$is_get  = isset( $_GET['queue_id'] );
+
+		if ( $is_get ) {
+			$queue_id = absint( $_GET['queue_id'] );
+			if ( ! $queue_id || ! check_admin_referer( 'wsic_queue_item_' . $queue_id ) ) {
+				return '';
+			}
+			$ids[] = $queue_id;
+		} else {
+			check_admin_referer( 'bulk-wsic_queue_items' );
+			if ( ! empty( $_POST['queue_ids'] ) && is_array( $_POST['queue_ids'] ) ) {
+				$ids = array_map( 'absint', wp_unslash( $_POST['queue_ids'] ) );
+			}
+		}
+
+		$ids = array_values( array_filter( $ids ) );
+		if ( empty( $ids ) ) {
+			return '';
+		}
+
+		if ( 'remove' === $action ) {
+			$n       = $queue->remove_items( $ids );
+			$message = sprintf(
+				/* translators: %d: count */
+				_n( '%d آیتم از صف حذف شد.', '%d آیتم از صف حذف شد.', $n, 'websila-image-compressor' ),
+				$n
+			);
+		} elseif ( 'retry' === $action ) {
+			$n       = $queue->retry_items( $ids );
+			$message = sprintf(
+				/* translators: %d: count */
+				_n( '%d آیتم دوباره در صف قرار گرفت.', '%d آیتم دوباره در صف قرار گرفت.', $n, 'websila-image-compressor' ),
+				$n
+			);
+		} else {
+			$n       = $queue->set_items_priority( $ids, 100 );
+			$message = sprintf(
+				/* translators: %d: count */
+				_n( 'اولویت %d آیتم افزایش یافت.', 'اولویت %d آیتم افزایش یافت.', $n, 'websila-image-compressor' ),
+				$n
+			);
+		}
+
+		$status = isset( $_REQUEST['status'] ) ? sanitize_key( wp_unslash( $_REQUEST['status'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$args   = array(
+			'page'        => 'wsic-queue',
+			'wsic_notice' => rawurlencode( $message ),
+		);
+		if ( in_array( $status, array( 'pending', 'processing', 'completed', 'failed' ), true ) ) {
+			$args['status'] = $status;
+		}
+
+		wp_safe_redirect( add_query_arg( $args, admin_url( 'admin.php' ) ) );
+		exit;
 	}
 
 	/**

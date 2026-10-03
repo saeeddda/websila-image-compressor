@@ -74,7 +74,12 @@ All classes live under `includes/` except `WSIC_Admin` (`admin/class-admin.php`)
 - WP-Cron schedule by time + weekdays; each time is a unique cron event; times normalized to `HH:MM`; optional auto-continue until empty.
 - Cron auto-enqueues unprocessed library images before processing; `process_session()` runs synchronously.
 - Manual enqueue uses `queue_max_items_per_run` (skips already pending/processing).
-- Admin AJAX for all queue UI actions; `get_summary()` for dashboard.
+- Admin AJAX for process/pause/resume/enqueue/clear; list UI via `WSIC_Queue_List_Table`.
+- `get_summary()` for dashboard/queue panel.
+
+### `WSIC_Queue_List_Table`
+
+- Extends `WP_List_Table` for queue items (status views, row + bulk actions).
 
 ## Delivery & media UX
 
