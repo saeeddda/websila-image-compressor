@@ -36,6 +36,6 @@ This is the **mother file** for AI assistants working on **Websila Image Compres
 
 ## Last sync
 
-- **When:** 2026-10-03 11:25
+- **When:** 2026-10-03 11:40
 - **Author:** Saeed Noori
-- **Summary:** v2.0.2 — duplicates list uses default WP table styles; row + bulk delete for duplicate attachments; prior queue/cron/dashboard/rename fixes.
+- **Summary:** v2.0.2 — duplicates rescan builds unique hash groups (no A↔B double rows) and resets prior scan state; list table delete + default styles; queue/cron/rename fixes.

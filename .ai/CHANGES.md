@@ -20,6 +20,13 @@ Format for every entry:
 
 ---
 
+## 2026-10-03 11:40 — Fix duplicates rescan re-listing same pairs
+
+- **Author:** Saeed Noori
+- **Type:** fix
+- **Summary:** Rescan now resets prior flags/list, builds one row per unique file hash (instead of A↔B double rows), and ignores trash/missing attachments when matching hashes.
+- **Files:** `includes/class-duplicate-detector.php`
+
 ## 2026-10-03 11:25 — Duplicates table default style + delete actions
 
 - **Author:** Saeed Noori

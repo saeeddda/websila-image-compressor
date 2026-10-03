@@ -112,15 +112,21 @@ class WSIC_Duplicate_Detector {
 
 		$ids = $wpdb->get_col(
 			$wpdb->prepare(
-				"SELECT post_id FROM {$wpdb->postmeta}
-				WHERE meta_key = %s AND meta_value = %s AND post_id != %d",
+				"SELECT pm.post_id
+				FROM {$wpdb->postmeta} pm
+				INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+				WHERE pm.meta_key = %s
+				AND pm.meta_value = %s
+				AND pm.post_id != %d
+				AND p.post_type = 'attachment'
+				AND p.post_status NOT IN ( 'trash', 'auto-draft' )",
 				self::META_HASH,
 				$hash,
 				absint( $exclude_id )
 			)
 		);
 
-		return array_map( 'intval', $ids );
+		return array_values( array_unique( array_map( 'intval', (array) $ids ) ) );
 	}
 
 	/**
@@ -296,26 +302,27 @@ class WSIC_Duplicate_Detector {
 	}
 
 	/**
-	 * Count attachments flagged as duplicates.
+	 * Count unique duplicate hash groups (or stored scan count).
 	 *
 	 * @return int
 	 */
 	public function count_duplicates() {
-		global $wpdb;
+		$stored = $this->get_stored_results();
+		if ( ! empty( $stored['last_scan'] ) ) {
+			return (int) $stored['count'];
+		}
 
-		return (int) $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT COUNT(DISTINCT post_id) FROM {$wpdb->postmeta} WHERE meta_key = %s",
-				self::META_DUPLICATES
-			)
-		);
+		return count( $this->build_unique_hash_groups() );
 	}
 
 	/**
 	 * Get duplicate groups for admin display.
 	 *
+	 * One row per unique file hash (not one row per attachment), so A↔B pairs
+	 * are not listed twice.
+	 *
 	 * @param int  $limit Max groups (0 = no limit).
-	 * @param bool $from_live Query post meta instead of stored scan.
+	 * @param bool $from_live Query live hashes instead of stored scan.
 	 * @return array
 	 */
 	public function get_duplicate_groups( $limit = 20, $from_live = true ) {
@@ -328,60 +335,101 @@ class WSIC_Duplicate_Detector {
 			return $groups;
 		}
 
-		global $wpdb;
+		$groups = $this->build_unique_hash_groups();
 
 		if ( $limit > 0 ) {
-			$rows = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT post_id, meta_value FROM {$wpdb->postmeta}
-					WHERE meta_key = %s
-					ORDER BY post_id DESC
-					LIMIT %d",
-					self::META_DUPLICATES,
-					$limit
-				),
-				ARRAY_A
-			);
-		} else {
-			$rows = $wpdb->get_results(
-				$wpdb->prepare(
-					"SELECT post_id, meta_value FROM {$wpdb->postmeta}
-					WHERE meta_key = %s
-					ORDER BY post_id DESC",
-					self::META_DUPLICATES
-				),
-				ARRAY_A
-			);
+			return array_slice( $groups, 0, $limit );
+		}
+
+		return $groups;
+	}
+
+	/**
+	 * Build one list row per content-hash that has 2+ living attachments.
+	 *
+	 * @return array
+	 */
+	public function build_unique_hash_groups() {
+		global $wpdb;
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT pm.meta_value AS file_hash, pm.post_id
+				FROM {$wpdb->postmeta} pm
+				INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+				WHERE pm.meta_key = %s
+				AND p.post_type = 'attachment'
+				AND p.post_status NOT IN ( 'trash', 'auto-draft' )
+				AND p.post_mime_type LIKE %s
+				ORDER BY pm.post_id ASC",
+				self::META_HASH,
+				$wpdb->esc_like( 'image/' ) . '%'
+			),
+			ARRAY_A
+		);
+
+		$by_hash = array();
+		foreach ( (array) $rows as $row ) {
+			$hash = (string) ( $row['file_hash'] ?? '' );
+			$id   = (int) ( $row['post_id'] ?? 0 );
+			if ( ! $hash || ! $id ) {
+				continue;
+			}
+			$by_hash[ $hash ][] = $id;
 		}
 
 		$groups = array();
 
-		foreach ( (array) $rows as $row ) {
-			$attachment_id = (int) $row['post_id'];
-			$matches       = maybe_unserialize( $row['meta_value'] );
-			if ( ! is_array( $matches ) ) {
-				$matches = array();
+		foreach ( $by_hash as $hash => $ids ) {
+			$ids = array_values( array_unique( array_map( 'intval', $ids ) ) );
+			sort( $ids, SORT_NUMERIC );
+
+			if ( count( $ids ) < 2 ) {
+				foreach ( $ids as $id ) {
+					delete_post_meta( $id, self::META_DUPLICATES );
+				}
+				continue;
+			}
+
+			$primary   = $ids[0];
+			$match_ids = array_slice( $ids, 1 );
+
+			foreach ( $ids as $id ) {
+				$others = array_values( array_diff( $ids, array( $id ) ) );
+				update_post_meta( $id, self::META_DUPLICATES, $others );
 			}
 
 			$groups[] = array(
-				'attachment_id' => $attachment_id,
-				'title'         => get_the_title( $attachment_id ) ?: sprintf( '#%d', $attachment_id ),
-				'edit_link'     => get_edit_post_link( $attachment_id, 'raw' ),
-				'hash'          => (string) get_post_meta( $attachment_id, self::META_HASH, true ),
+				'attachment_id' => $primary,
+				'title'         => get_the_title( $primary ) ?: sprintf( '#%d', $primary ),
+				'edit_link'     => get_edit_post_link( $primary, 'raw' ),
+				'hash'          => $hash,
+				'member_ids'    => $ids,
 				'matches'       => array_map(
-					function ( $id ) {
+					static function ( $id ) {
 						return array(
 							'id'        => (int) $id,
 							'title'     => get_the_title( $id ) ?: sprintf( '#%d', $id ),
 							'edit_link' => get_edit_post_link( $id, 'raw' ),
 						);
 					},
-					$matches
+					$match_ids
 				),
 			);
 		}
 
 		return $groups;
+	}
+
+	/**
+	 * Reset stored list and duplicate flags before a fresh library scan.
+	 */
+	public function reset_scan_state() {
+		global $wpdb;
+
+		$this->clear_stored_results();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->delete( $wpdb->postmeta, array( 'meta_key' => self::META_DUPLICATES ) );
 	}
 
 	/**
@@ -419,7 +467,7 @@ class WSIC_Duplicate_Detector {
 	 * @return array Stored payload.
 	 */
 	public function persist_scan_results( $indexed = 0 ) {
-		$groups = $this->get_duplicate_groups( 0, true );
+		$groups  = $this->build_unique_hash_groups();
 		$payload = array(
 			'groups'       => $groups,
 			'count'        => count( $groups ),
@@ -472,50 +520,21 @@ class WSIC_Duplicate_Detector {
 	}
 
 	/**
-	 * Remove deleted IDs from stored scan results and related meta.
+	 * Rebuild stored scan results after attachments are deleted.
 	 *
 	 * @param array $deleted_ids Deleted attachment IDs.
 	 */
 	private function refresh_stored_results_after_delete( array $deleted_ids ) {
-		$deleted_lookup = array_fill_keys( array_map( 'absint', $deleted_ids ), true );
-		$stored         = $this->get_stored_results();
-		$groups         = $stored['groups'] ?? array();
-		$new_groups     = array();
+		unset( $deleted_ids );
 
-		foreach ( $groups as $group ) {
-			$attachment_id = (int) ( $group['attachment_id'] ?? 0 );
-			if ( isset( $deleted_lookup[ $attachment_id ] ) ) {
-				continue;
-			}
+		$stored  = $this->get_stored_results();
+		$payload = $this->persist_scan_results( (int) ( $stored['last_indexed'] ?? 0 ) );
 
-			$matches = array();
-			foreach ( (array) ( $group['matches'] ?? array() ) as $match ) {
-				$mid = (int) ( $match['id'] ?? 0 );
-				if ( $mid && ! isset( $deleted_lookup[ $mid ] ) ) {
-					$matches[] = $match;
-				}
-			}
-
-			if ( empty( $matches ) ) {
-				delete_post_meta( $attachment_id, self::META_DUPLICATES );
-				continue;
-			}
-
-			$group['matches'] = $matches;
-			$new_groups[]     = $group;
-
-			$match_ids = array_map(
-				static function ( $match ) {
-					return (int) ( $match['id'] ?? 0 );
-				},
-				$matches
-			);
-			update_post_meta( $attachment_id, self::META_DUPLICATES, $match_ids );
+		// Keep original scan timestamp if groups remain; only touch last_scan when empty rebuild.
+		if ( ! empty( $stored['last_scan'] ) && ! empty( $payload['groups'] ) ) {
+			$payload['last_scan'] = (int) $stored['last_scan'];
+			update_option( self::RESULTS_OPTION, $payload, false );
 		}
-
-		$stored['groups'] = $new_groups;
-		$stored['count']  = count( $new_groups );
-		update_option( self::RESULTS_OPTION, $stored, false );
 	}
 
 	/**
@@ -589,6 +608,12 @@ class WSIC_Duplicate_Detector {
 
 		$offset = absint( $_POST['offset'] ?? 0 );
 		$limit  = 50;
+
+		// Fresh scan: drop previous list/flags so finished results are rebuilt cleanly.
+		if ( 0 === $offset ) {
+			$this->reset_scan_state();
+		}
+
 		$result = $this->scan_batch( $limit, $offset );
 
 		global $wpdb;
