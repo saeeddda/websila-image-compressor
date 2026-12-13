@@ -531,8 +531,10 @@ class WSIC_Queue {
 
 		$bg = WSIC_Background_Processor::instance();
 		if ( ! $this->force_sync && $bg->is_enabled() ) {
-			$bg->schedule( $attachment_id, 'queue', $row_id );
-			return true;
+			// If AS is saturated, process sync so the row does not stay in "processing".
+			if ( $bg->schedule( $attachment_id, 'queue', $row_id ) ) {
+				return true;
+			}
 		}
 
 		$attempts    = (int) $row['attempts'] + 1;
@@ -688,6 +690,9 @@ class WSIC_Queue {
 	/**
 	 * Process next batch of queue items.
 	 *
+	 * Claims one row at a time so a short cron budget / timeout cannot leave a
+	 * whole claimed batch stuck in "processing".
+	 *
 	 * @param int|null $limit Optional override for batch size.
 	 * @param bool     $update_state Whether to persist runtime state after this batch.
 	 * @return array{processed:int,failed:int,remaining:int,paused:bool}
@@ -706,12 +711,21 @@ class WSIC_Queue {
 			$limit = (int) $this->settings->get( 'queue_batch_size', 20 );
 		}
 
-		$rows      = $this->claim_batch( $limit );
+		$limit     = min( self::MAX_BATCH_SIZE, max( 1, (int) $limit ) );
 		$processed = 0;
 		$failed    = 0;
 
-		foreach ( $rows as $row ) {
-			if ( $this->process_row( $row ) ) {
+		for ( $i = 0; $i < $limit; $i++ ) {
+			if ( $this->is_paused() ) {
+				break;
+			}
+
+			$rows = $this->claim_batch( 1 );
+			if ( empty( $rows ) ) {
+				break;
+			}
+
+			if ( $this->process_row( $rows[0] ) ) {
 				$processed++;
 			} else {
 				$failed++;
@@ -743,12 +757,55 @@ class WSIC_Queue {
 	}
 
 	/**
+	 * Runtime budget for WP-Cron ticks so Action Scheduler / host cron stay healthy.
+	 *
+	 * Long sync sessions (e.g. 600s) monopolize the same PHP worker that runs
+	 * action_scheduler_run_queue when DISABLE_WP_CRON is set.
+	 *
+	 * @return int Seconds (0 = unlimited, only when explicitly configured as 0 and no AS).
+	 */
+	public function get_cron_runtime_budget() {
+		$configured = (int) $this->settings->get( 'queue_max_runtime', 600 );
+
+		/**
+		 * Max seconds a scheduled/continue queue tick may run.
+		 *
+		 * @param int $seconds Cooperative cap.
+		 */
+		$cap = (int) apply_filters( 'wsic_cron_runtime_budget', 20 );
+
+		if ( $configured <= 0 ) {
+			// "Unlimited" in settings still must not starve Action Scheduler on cron.
+			return max( 5, $cap );
+		}
+
+		return max( 5, min( $configured, max( 5, $cap ) ) );
+	}
+
+	/**
+	 * Delay before queue auto-continue so other cron/AS work can run.
+	 *
+	 * @return int Seconds.
+	 */
+	public function get_cron_continue_delay() {
+		$default = function_exists( 'as_enqueue_async_action' ) ? 120 : 60;
+
+		/**
+		 * Seconds to wait before scheduling wsic_process_queue_continue.
+		 *
+		 * @param int $seconds Delay.
+		 */
+		return max( 30, (int) apply_filters( 'wsic_cron_continue_delay', $default ) );
+	}
+
+	/**
 	 * Process queue in a loop until empty or session limits are reached.
 	 *
-	 * @param bool $respect_limits Apply queue_max_runtime and queue_max_items_per_run.
+	 * @param bool     $respect_limits   Apply queue_max_runtime and queue_max_items_per_run.
+	 * @param int|null $runtime_override Optional seconds cap (used by cooperative cron).
 	 * @return array{processed:int,failed:int,remaining:int,paused:bool,stopped_reason:string}
 	 */
-	public function process_session( $respect_limits = true ) {
+	public function process_session( $respect_limits = true, $runtime_override = null ) {
 		if ( $this->is_paused() ) {
 			return array(
 				'processed'      => 0,
@@ -760,10 +817,13 @@ class WSIC_Queue {
 		}
 
 		$max_runtime = $respect_limits ? (int) $this->settings->get( 'queue_max_runtime', 600 ) : 0;
-		$max_items   = $respect_limits ? (int) $this->settings->get( 'queue_max_items_per_run', 500 ) : 0;
+		if ( null !== $runtime_override ) {
+			$max_runtime = max( 0, (int) $runtime_override );
+		}
+		$max_items = $respect_limits ? (int) $this->settings->get( 'queue_max_items_per_run', 500 ) : 0;
 
 		if ( $max_runtime > 0 ) {
-			$time_limit = max( 30, $max_runtime + 30 );
+			$time_limit = max( 30, $max_runtime + 15 );
 			if ( function_exists( 'set_time_limit' ) ) {
 				@set_time_limit( $time_limit );
 			}
@@ -928,13 +988,15 @@ class WSIC_Queue {
 			);
 		}
 
-		$result = $this->process_session();
+		// Short cooperative budget: leave the shared host cron free for Action Scheduler.
+		$budget = $this->get_cron_runtime_budget();
+		$result = $this->process_session( true, $budget );
 
 		$auto_continue = (bool) $this->settings->get( 'queue_auto_continue', true );
 		if ( $auto_continue && $result['remaining'] > 0 && ! $this->is_paused()
 			&& in_array( $result['stopped_reason'], array( 'time', 'items', 'stalled' ), true ) ) {
 			if ( ! wp_next_scheduled( self::CRON_CONTINUE ) ) {
-				wp_schedule_single_event( time() + 30, self::CRON_CONTINUE );
+				wp_schedule_single_event( time() + $this->get_cron_continue_delay(), self::CRON_CONTINUE );
 			}
 		}
 	}

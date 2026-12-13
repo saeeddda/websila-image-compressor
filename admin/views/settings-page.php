@@ -478,7 +478,7 @@ $settings_tabs = array(
 						<th scope="row"><?php esc_html_e( 'حداکثر زمان هر اجرا', 'websila-image-compressor' ); ?></th>
 						<td>
 							<input type="number" name="wsic[queue_max_runtime]" value="<?php echo esc_attr( $settings['queue_max_runtime'] ?? 600 ); ?>" min="0" max="3600" class="small-text"> <?php esc_html_e( 'ثانیه', 'websila-image-compressor' ); ?>
-							<p class="description"><?php esc_html_e( 'در یک اجرا تا این مدت (ثانیه) به‌صورت پیوسته پردازش می‌شود. پیش‌فرض: 600 (۱۰ دقیقه). 0 = بدون محدودیت زمانی.', 'websila-image-compressor' ); ?></p>
+							<p class="description"><?php esc_html_e( 'برای اجرای دستی از صفحه صف. کرون زمان‌بندی‌شده برای جلوگیری از مسدود شدن Action Scheduler سقف کوتاه‌تری دارد (حدود ۲۰ ثانیه در هر تیک). پیش‌فرض تنظیم: 600. 0 = بدون محدودیت در اجرای دستی.', 'websila-image-compressor' ); ?></p>
 						</td>
 					</tr>
 					<tr>
@@ -502,7 +502,7 @@ $settings_tabs = array(
 								<input type="checkbox" name="wsic[queue_auto_continue]" value="1" <?php checked( ! empty( $settings['queue_auto_continue'] ) ); ?>>
 								<?php esc_html_e( 'اگر پس از یک اجرا هنوز آیتم باقی مانده، ادامه را با کرون جداگانه زمان‌بندی کن', 'websila-image-compressor' ); ?>
 							</label>
-							<p class="description"><?php esc_html_e( 'معمولاً لازم نیست؛ داخل هر اجرا تا رسیدن به محدودیت زمان/تعداد به‌صورت پیوسته ادامه می‌دهد. این گزینه فقط وقتی سقف هر اجرا پر شد، ادامه را ۳۰ ثانیه بعد دوباره شروع می‌کند.', 'websila-image-compressor' ); ?></p>
+							<p class="description"><?php esc_html_e( 'وقتی سقف هر تیک کرون پر شد، ادامه را با فاصله کافی (حدود ۲ دقیقه در صورت وجود Action Scheduler) زمان‌بندی می‌کند تا بقیه صف AS هم فرصت اجرا داشته باشند.', 'websila-image-compressor' ); ?></p>
 						</td>
 					</tr>
 					<tr>

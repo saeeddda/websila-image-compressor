@@ -121,6 +121,11 @@ class WSIC_Background_Processor {
 		);
 
 		if ( $this->has_action_scheduler() ) {
+			// Cap pending WSIC actions so heavy image jobs cannot starve WooCommerce / Rocket / etc.
+			if ( $this->count_pending_actions() >= $this->get_pending_limit() ) {
+				return false;
+			}
+
 			as_enqueue_async_action( self::ACTION_HOOK, $args, self::AS_GROUP );
 			return true;
 		}
@@ -131,6 +136,58 @@ class WSIC_Background_Processor {
 			array( $attachment_id, absint( $queue_row_id ), sanitize_key( $context ) )
 		);
 		return true;
+	}
+
+	/**
+	 * Max pending Action Scheduler jobs allowed for this plugin.
+	 *
+	 * @return int
+	 */
+	public function get_pending_limit() {
+		/**
+		 * Limit concurrent pending WSIC Action Scheduler actions.
+		 *
+		 * @param int $limit Max pending actions in the wsic group.
+		 */
+		return max( 1, (int) apply_filters( 'wsic_as_pending_limit', 10 ) );
+	}
+
+	/**
+	 * Count pending (and in-progress) WSIC Action Scheduler actions.
+	 *
+	 * @return int
+	 */
+	public function count_pending_actions() {
+		if ( ! function_exists( 'as_get_scheduled_actions' ) ) {
+			return 0;
+		}
+
+		$statuses = array( 'pending' );
+		if ( class_exists( 'ActionScheduler_Store' ) ) {
+			$statuses = array(
+				ActionScheduler_Store::STATUS_PENDING,
+				ActionScheduler_Store::STATUS_RUNNING,
+			);
+		}
+
+		$count = 0;
+		foreach ( $statuses as $status ) {
+			$ids = as_get_scheduled_actions(
+				array(
+					'hook'     => self::ACTION_HOOK,
+					'status'   => $status,
+					'per_page' => $this->get_pending_limit() + 1,
+					'group'    => self::AS_GROUP,
+				),
+				'ids'
+			);
+			$count += is_array( $ids ) ? count( $ids ) : 0;
+			if ( $count >= $this->get_pending_limit() ) {
+				return $count;
+			}
+		}
+
+		return $count;
 	}
 
 	/**
