@@ -20,6 +20,62 @@ Format for every entry:
 
 ---
 
+## 2026-10-03 12:00 — Queue panel stats + native tablenav fixes
+
+- **Author:** Saeed Noori
+- **Type:** fix | edited
+- **Summary:** Replaced KPI-style queue stats with a compact status line; restored native WP bulk-actions dropdown and tablenav pagination (CSS overrides were breaking them).
+- **Files:** `admin/views/queue-page.php`, `admin/class-queue-list-table.php`, `assets/css/admin.css`
+
+## 2026-10-03 11:55 — Redesign queue page with WP_List_Table
+
+- **Author:** Saeed Noori
+- **Type:** edited | feature
+- **Summary:** Compact single-panel status+controls layout; queue items use default-styled WP_List_Table with row/bulk remove, retry, and high-priority actions.
+- **Files:** `admin/views/queue-page.php`, `admin/class-queue-list-table.php`, `admin/class-admin.php`, `includes/class-queue.php`, `assets/css/admin.css`, `assets/js/admin.js`
+
+## 2026-10-03 11:40 — Fix duplicates rescan re-listing same pairs
+
+- **Author:** Saeed Noori
+- **Type:** fix
+- **Summary:** Rescan now resets prior flags/list, builds one row per unique file hash (instead of A↔B double rows), and ignores trash/missing attachments when matching hashes.
+- **Files:** `includes/class-duplicate-detector.php`
+
+## 2026-10-03 11:25 — Duplicates table default style + delete actions
+
+- **Author:** Saeed Noori
+- **Type:** edited | feature
+- **Summary:** Restored WordPress default styling for the duplicates WP_List_Table; added per-row and bulk delete (removes media attachments and updates stored scan results).
+- **Files:** `admin/class-duplicates-list-table.php`, `admin/views/duplicates-page.php`, `admin/class-admin.php`, `includes/class-duplicate-detector.php`, `assets/css/admin.css`, `assets/js/admin.js`
+
+## 2026-10-03 10:50 — Queue fixes, duplicates page, rename (2.0.2)
+
+- **Author:** Saeed Noori
+- **Type:** fix | feature
+- **Summary:** Manual enqueue respects `queue_max_items_per_run` (was hardcoded 500); scheduled cron auto-enqueues unprocessed library images and forces synchronous processing; schedule times normalized to HH:MM for stable WP-Cron args; dashboard panels no longer stick together; new «تصاویر تکراری» submenu with `WP_List_Table` and persisted scan results; plugin display name set to فشرده ساز وبسیلا.
+- **Files:** `includes/class-queue.php`, `includes/class-settings.php`, `includes/class-duplicate-detector.php`, `admin/class-admin.php`, `admin/class-duplicates-list-table.php`, `admin/views/duplicates-page.php`, `admin/views/dashboard-page.php`, `assets/css/admin.css`, `assets/js/admin.js`, `websila-image-compressor.php`, `uninstall.php`
+
+## 2026-09-05 17:10 — Fix remaining cleanup, cron, watermark, and batch bugs (2.0.1)
+
+- **Author:** Saeed Noori
+- **Type:** fix
+- **Summary:** Format cleaner no longer deletes the attached file or registered thumbnails; each queue schedule time is a distinct WP-Cron event; thumbnails skip a second watermark; WP-Cron background fallback preserves `regen_thumbs`; batch/queue can resize oversized library images. Plugin version set to 2.0.1.
+- **Files:** `includes/class-format-cleaner.php`, `includes/class-queue.php`, `includes/class-image-processor.php`, `includes/class-background-processor.php`, `includes/class-validator.php`, `includes/class-upload-handler.php`, `websila-image-compressor.php`
+
+## 2026-09-05 16:20 — Post-fix audit and TODO-only future items
+
+- **Author:** Saeed Noori
+- **Type:** docs
+- **Summary:** Re-audited the plugin after the pipeline fixes. Default JPEG/PNG upload, compression, WebP sidecar, batch, queue, and Media Library paths are usable. Future development ideas were recorded only in TODO.md, not as review findings.
+- **Files:** `.ai/TODO.md`, `AGENTS.md`, `.ai/CHANGES.md`
+
+## 2026-09-05 14:10 — Fix hidden pipeline, queue, and media bugs
+
+- **Author:** Saeed Noori
+- **Type:** fix
+- **Summary:** Retarget WordPress attachments after PNG→JPEG and delete-original; repair Action Scheduler args, watermark compositing, duplicate hashing, auto thumbnail regen, sideload processing, EXIF double-encode, stale queue rows, stats, srcset, logs, uninstall, and related media/batch edge cases.
+- **Files:** `includes/class-image-processor.php`, `includes/class-upload-handler.php`, `includes/class-batch-optimizer.php`, `includes/class-queue.php`, `includes/class-background-processor.php`, `includes/class-thumbnail-regenerator.php`, `includes/class-duplicate-detector.php`, `includes/class-logger.php`, `includes/class-frontend-delivery.php`, `includes/class-format-cleaner.php`, `includes/class-media-library.php`, `includes/class-plugin.php`, `uninstall.php`
+
 ## 2026-07-25 12:31 — AI knowledge base (`.ai/`) and root agent guide
 
 - **Author:** Saeed Noori

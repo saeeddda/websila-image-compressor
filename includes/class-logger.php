@@ -89,7 +89,27 @@ class WSIC_Logger {
 		if ( null === $date ) {
 			$date = gmdate( 'Y-m-d' );
 		}
-		return trailingslashit( $this->get_log_dir() ) . 'wsic-' . $date . '.log';
+		return trailingslashit( $this->get_log_dir() ) . 'wsic-' . $date . '.php';
+	}
+
+	/**
+	 * Resolve an existing log file for a date (new .php or legacy .log).
+	 *
+	 * @param string $date Y-m-d.
+	 * @return string|false
+	 */
+	private function resolve_log_file( $date ) {
+		$php = trailingslashit( $this->get_log_dir() ) . 'wsic-' . $date . '.php';
+		if ( file_exists( $php ) ) {
+			return $php;
+		}
+
+		$log = trailingslashit( $this->get_log_dir() ) . 'wsic-' . $date . '.log';
+		if ( file_exists( $log ) ) {
+			return $log;
+		}
+
+		return false;
 	}
 
 	/**
@@ -105,8 +125,16 @@ class WSIC_Logger {
 		}
 
 		$htaccess = trailingslashit( $dir ) . '.htaccess';
-		if ( ! file_exists( $htaccess ) ) {
-			file_put_contents( $htaccess, "Deny from all\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		$rules    = "<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nDeny from all\n</IfModule>\n";
+		file_put_contents( $htaccess, $rules ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		$web_config = trailingslashit( $dir ) . 'web.config';
+		$xml        = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<configuration>\n  <system.webServer>\n    <authorization>\n      <deny users=\"*\" />\n    </authorization>\n  </system.webServer>\n</configuration>\n";
+		file_put_contents( $web_config, $xml ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+
+		$index_html = trailingslashit( $dir ) . 'index.html';
+		if ( ! file_exists( $index_html ) ) {
+			file_put_contents( $index_html, '' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
 		}
 
 		$index = trailingslashit( $dir ) . 'index.php';
@@ -180,7 +208,11 @@ class WSIC_Logger {
 			return false;
 		}
 
-		$file   = $this->get_log_file();
+		$file = $this->get_log_file();
+		if ( ! file_exists( $file ) ) {
+			file_put_contents( $file, "<?php exit;\n", LOCK_EX ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		}
+
 		$result = file_put_contents( $file, $line . PHP_EOL, FILE_APPEND | LOCK_EX ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
 
 		$this->maybe_cleanup();
@@ -306,7 +338,11 @@ class WSIC_Logger {
 			return array();
 		}
 
-		$files = glob( trailingslashit( $dir ) . 'wsic-*.log' );
+		$files = glob( trailingslashit( $dir ) . 'wsic-*.php' );
+		$legacy = glob( trailingslashit( $dir ) . 'wsic-*.log' );
+		if ( is_array( $legacy ) ) {
+			$files = array_merge( is_array( $files ) ? $files : array(), $legacy );
+		}
 		if ( empty( $files ) ) {
 			return array();
 		}
@@ -315,7 +351,8 @@ class WSIC_Logger {
 
 		$logs = array();
 		foreach ( $files as $path ) {
-			$base = basename( $path, '.log' );
+			$base = basename( $path );
+			$base = preg_replace( '/\.(php|log)$/', '', $base );
 			$date = preg_replace( '/^wsic-/', '', $base );
 			$logs[] = array(
 				'date' => $date,
@@ -335,8 +372,8 @@ class WSIC_Logger {
 	 * @return array List of decoded entries.
 	 */
 	public function read_log( $date, $max_lines = 200 ) {
-		$file = $this->get_log_file( $date );
-		if ( ! file_exists( $file ) ) {
+		$file = $this->resolve_log_file( $date );
+		if ( ! $file ) {
 			return array();
 		}
 
@@ -351,6 +388,9 @@ class WSIC_Logger {
 
 		$entries = array();
 		foreach ( $lines as $line ) {
+			if ( 0 === strpos( ltrim( $line ), '<?php' ) ) {
+				continue;
+			}
 			$decoded = json_decode( $line, true );
 			if ( is_array( $decoded ) ) {
 				$entries[] = $decoded;
@@ -401,13 +441,17 @@ class WSIC_Logger {
 	 * @return bool
 	 */
 	public function delete_log( $date ) {
-		$date = preg_replace( '/[^0-9\-]/', '', $date );
-		$file = $this->get_log_file( $date );
+		$date    = preg_replace( '/[^0-9\-]/', '', $date );
+		$deleted = false;
 
-		if ( file_exists( $file ) ) {
-			return (bool) wp_delete_file( $file );
+		foreach ( array( '.php', '.log' ) as $ext ) {
+			$file = trailingslashit( $this->get_log_dir() ) . 'wsic-' . $date . $ext;
+			if ( file_exists( $file ) ) {
+				$deleted = (bool) wp_delete_file( $file ) || $deleted;
+			}
 		}
-		return false;
+
+		return $deleted;
 	}
 
 	/**

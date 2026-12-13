@@ -28,13 +28,19 @@ description: >-
 - [x] Optional PNG-without-transparency → JPEG conversion
 - [x] Watermark support
 - [x] Duplicate image detection
+- [x] Align docs (`PROJECT.md`, `FEATURES.md`) with plugin version
 - [x] Tabbed settings page with AJAX save (no full reload)
+- [x] Queue enqueue limit honors settings; cron processes pre-existing library images
+- [x] Duplicates admin page with WP_List_Table and persisted scan results
+- [x] Plugin rename to فشرده ساز وبسیلا
 
 ## Planned
 
 - [ ] Object storage / CDN integrations
 - [ ] Per-role settings
 - [ ] Public API for other plugins
+- [ ] Frontend modern-format delivery for CDN / offloaded media URLs
+- [ ] Rewrite images in WooCommerce galleries and page builders that skip core `wp_get_attachment_image` / `the_content` filters
 
 ## How to update
 

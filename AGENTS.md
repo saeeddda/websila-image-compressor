@@ -36,6 +36,6 @@ This is the **mother file** for AI assistants working on **Websila Image Compres
 
 ## Last sync
 
-- **When:** 2026-08-31 18:15
+- **When:** 2026-10-03 12:00
 - **Author:** Saeed Noori
-- **Summary:** Settings page is now tabbed (عمومی، فرمت و نمایش، فایل‌ها، صف و پردازش، پیشرفته) and saves via AJAX without a full reload.
+- **Summary:** v2.0.2 — queue status line UI; native WP bulk dropdown + pagination restored; WP_List_Table queue/duplicates; prior queue/cron/rename fixes.

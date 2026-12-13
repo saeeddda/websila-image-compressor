@@ -7,7 +7,7 @@ description: >-
 
 # Features
 
-Version **1.0.0** — local (on-server) optimization, no cloud API quota.
+Version **2.0.1** — local (on-server) optimization, no cloud API quota.
 
 ## Capability list
 

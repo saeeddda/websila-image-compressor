@@ -14,6 +14,8 @@ class WSIC_Thumbnail_Regenerator {
 
 	const SIZES_HASH_OPTION = 'wsic_image_sizes_hash';
 	const PENDING_OPTION    = 'wsic_thumbnail_regen_pending';
+	const REGEN_META        = '_wsic_pending_thumb_regen';
+	const REGEN_CRON        = 'wsic_regen_thumbs_cron';
 
 	/**
 	 * Singleton instance.
@@ -56,6 +58,7 @@ class WSIC_Thumbnail_Regenerator {
 		$this->logger   = WSIC_Logger::instance();
 
 		add_action( 'after_setup_theme', array( $this, 'detect_size_changes' ), 9999 );
+		add_action( self::REGEN_CRON, array( $this, 'cron_regen_batch' ) );
 		add_action( 'wp_ajax_wsic_regen_thumbnails', array( $this, 'ajax_regen_batch' ) );
 		add_action( 'wp_ajax_wsic_regen_thumbnails_status', array( $this, 'ajax_regen_status' ) );
 	}
@@ -179,14 +182,21 @@ class WSIC_Thumbnail_Regenerator {
 			LIMIT 5000"
 		);
 
-		$queue = WSIC_Queue::instance();
-		$n     = 0;
+		$bg = WSIC_Background_Processor::instance();
+		$n  = 0;
 
 		foreach ( $ids as $id ) {
-			$result = $queue->enqueue( (int) $id, 5 );
-			if ( ! is_wp_error( $result ) ) {
-				$n++;
+			$id = (int) $id;
+			update_post_meta( $id, self::REGEN_META, 1 );
+			$n++;
+
+			if ( $bg->is_enabled() ) {
+				$bg->schedule( $id, 'regen_thumbs', 0 );
 			}
+		}
+
+		if ( $n > 0 && ! $bg->is_enabled() && ! wp_next_scheduled( self::REGEN_CRON ) ) {
+			wp_schedule_single_event( time() + 5, self::REGEN_CRON );
 		}
 
 		return $n;
@@ -201,22 +211,27 @@ class WSIC_Thumbnail_Regenerator {
 	public function regenerate_attachment( $attachment_id ) {
 		$file = get_attached_file( $attachment_id );
 		if ( ! $file || ! file_exists( $file ) ) {
+			delete_post_meta( $attachment_id, self::REGEN_META );
 			return new WP_Error( 'wsic_regen_no_file', __( 'فایل پیوست یافت نشد.', 'websila-image-compressor' ) );
 		}
 
 		require_once ABSPATH . 'wp-admin/includes/image.php';
 
-		$metadata = wp_generate_attachment_metadata( $attachment_id, $file );
-		if ( is_wp_error( $metadata ) ) {
-			return $metadata;
-		}
+		$result = WSIC_Upload_Handler::with_immediate_processing(
+			function () use ( $attachment_id, $file ) {
+				$metadata = wp_generate_attachment_metadata( $attachment_id, $file );
+				if ( is_wp_error( $metadata ) ) {
+					return $metadata;
+				}
 
-		wp_update_attachment_metadata( $attachment_id, $metadata );
+				wp_update_attachment_metadata( $attachment_id, $metadata );
+				return true;
+			}
+		);
 
-		return WSIC_Upload_Handler::with_immediate_processing( function () use ( $attachment_id, $file ) {
-			$handler = WSIC_Upload_Handler::instance();
-			return $handler->process_attachment_thumbnails( $attachment_id, $file );
-		} );
+		delete_post_meta( $attachment_id, self::REGEN_META );
+
+		return $result;
 	}
 
 	/**
@@ -244,6 +259,45 @@ class WSIC_Thumbnail_Regenerator {
 		);
 
 		return array_map( 'intval', $ids );
+	}
+
+	/**
+	 * Cron callback: regenerate a small batch of flagged attachments.
+	 */
+	public function cron_regen_batch() {
+		global $wpdb;
+
+		$ids = $wpdb->get_col(
+			$wpdb->prepare(
+				"SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s ORDER BY post_id ASC LIMIT %d",
+				self::REGEN_META,
+				10
+			)
+		);
+
+		if ( empty( $ids ) ) {
+			$this->clear_pending();
+			return;
+		}
+
+		foreach ( $ids as $id ) {
+			$this->regenerate_attachment( (int) $id );
+		}
+
+		$remaining = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = %s",
+				self::REGEN_META
+			)
+		);
+
+		if ( $remaining > 0 ) {
+			if ( ! wp_next_scheduled( self::REGEN_CRON ) ) {
+				wp_schedule_single_event( time() + 15, self::REGEN_CRON );
+			}
+		} else {
+			$this->clear_pending();
+		}
 	}
 
 	/**

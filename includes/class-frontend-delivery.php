@@ -236,10 +236,7 @@ class WSIC_Frontend_Delivery {
 			$url    = $chunks[0];
 			$desc   = isset( $chunks[1] ) ? ' ' . $chunks[1] : '';
 			$modern = $this->resolve_modern_url( $url, $format );
-
-			if ( $modern ) {
-				$result[] = $modern . $desc;
-			}
+			$result[] = ( $modern ? $modern : $url ) . $desc;
 		}
 
 		return implode( ', ', $result );

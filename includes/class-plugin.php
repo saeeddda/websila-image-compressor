@@ -71,7 +71,6 @@ class WSIC_Plugin {
 		register_deactivation_hook( WSIC_PLUGIN_FILE, array( $this, 'deactivate' ) );
 
 		add_action( 'plugins_loaded', array( $this, 'load_textdomain' ) );
-		add_filter( 'wp_image_editors', array( 'WSIC_Image_Processor', 'filter_image_editors' ) );
 
 		WSIC_Settings::instance();
 		WSIC_Logger::instance();
@@ -121,6 +120,8 @@ class WSIC_Plugin {
 	 */
 	public function deactivate() {
 		WSIC_Queue::instance()->unschedule_cron();
+		wp_clear_scheduled_hook( 'wsic_regen_thumbs_cron' );
+		wp_clear_scheduled_hook( 'wsic_background_cron_process' );
 	}
 
 	/**

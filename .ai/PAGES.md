@@ -7,7 +7,7 @@ description: >-
 
 # Admin Pages
 
-Menu root: **Image Compressor** (`dashicons-images-alt2`, position `80`). Capability: `manage_options`.
+Menu root: **فشرده ساز وبسیلا** (`dashicons-images-alt2`, position `80`). Capability: `manage_options`.
 
 ## Existing pages
 
@@ -16,6 +16,7 @@ Menu root: **Image Compressor** (`dashicons-images-alt2`, position `80`). Capabi
 | Dashboard | `websila-image-compressor` | `admin/views/dashboard-page.php` | `WSIC_Admin::render_dashboard_page()` |
 | Settings | `wsic-settings` | `admin/views/settings-page.php` | `WSIC_Admin::render_settings_page()` |
 | Processing Queue | `wsic-queue` | `admin/views/queue-page.php` | `WSIC_Admin::render_queue_page()` |
+| Duplicates | `wsic-duplicates` | `admin/views/duplicates-page.php` | `WSIC_Admin::render_duplicates_page()` |
 | Logs | `wsic-logs` | `admin/views/logs-page.php` | `WSIC_Admin::render_logs_page()` |
 
 ### Dashboard
@@ -39,8 +40,17 @@ Menu root: **Image Compressor** (`dashicons-images-alt2`, position `80`). Capabi
 
 ### Processing Queue
 
-- Live status, process now, pause/resume, enqueue unprocessed, retry failed.
-- Clear pending, priority/remove item list (AJAX via `WSIC_Queue`).
+- Compact status + controls in one panel (`admin/views/queue-page.php`).
+- Items listed with `WSIC_Queue_List_Table` (`WP_List_Table`), default WP styles.
+- Row actions: edit, retry, priority high, remove. Bulk: remove, retry, priority high.
+- Top controls still use AJAX (`WSIC_Queue`) for process/pause/resume/enqueue/clear.
+
+### Duplicates
+
+- Scan media library for identical file content (SHA-256).
+- Results persisted in option `wsic_duplicate_scan_results`.
+- List rendered with `WSIC_Duplicates_List_Table` (`WP_List_Table`).
+- AJAX: `wsic_duplicate_scan`, `wsic_duplicate_list`, `wsic_duplicate_clear`.
 
 ### Logs
 

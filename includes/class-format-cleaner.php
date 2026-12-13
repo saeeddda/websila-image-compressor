@@ -68,120 +68,92 @@ class WSIC_Format_Cleaner {
 		$deleted  = 0;
 		$touched  = 0;
 		$errors   = 0;
+		$paged    = 1;
+		$per_page = 100;
 
-		$query = new WP_Query(
-			array(
-				'post_type'      => 'attachment',
-				'post_status'    => 'inherit',
-				'post_mime_type' => 'image',
-				'posts_per_page' => -1,
-				'fields'         => 'ids',
-				'no_found_rows'  => true,
-			)
-		);
+		do {
+			$query = new WP_Query(
+				array(
+					'post_type'              => 'attachment',
+					'post_status'            => 'inherit',
+					'post_mime_type'         => 'image',
+					'posts_per_page'         => $per_page,
+					'paged'                  => $paged,
+					'fields'                 => 'ids',
+					'no_found_rows'          => false,
+					'update_post_meta_cache' => false,
+					'update_post_term_cache' => false,
+				)
+			);
 
-		foreach ( $query->posts as $attachment_id ) {
+			foreach ( $query->posts as $attachment_id ) {
 			$attachment_id = (int) $attachment_id;
 			$file_deleted  = false;
+			$metadata      = wp_get_attachment_metadata( $attachment_id );
+			if ( ! is_array( $metadata ) ) {
+				$metadata = array();
+			}
+
+			$upload_dir = wp_upload_dir();
+			$base_dir   = trailingslashit( $upload_dir['basedir'] );
+			$main_dir   = ! empty( $metadata['file'] ) ? dirname( $metadata['file'] ) : '';
+			$protected  = $this->protected_paths_for_attachment( $attachment_id, $metadata, $base_dir, $main_dir );
 
 			$paths = get_post_meta( $attachment_id, '_wsic_paths', true );
-			if ( is_array( $paths ) && ! empty( $paths[ $path_key ] ) && file_exists( $paths[ $path_key ] ) ) {
-				wp_delete_file( $paths[ $path_key ] );
-				if ( ! file_exists( $paths[ $path_key ] ) ) {
-					$deleted++;
-					$file_deleted = true;
-				} else {
-					$errors++;
-				}
+			if ( is_array( $paths ) && ! empty( $paths[ $path_key ] ) ) {
+				$this->try_delete_sidecar( $paths[ $path_key ], $protected, $deleted, $file_deleted, $errors );
 				unset( $paths[ $path_key ] );
 				update_post_meta( $attachment_id, '_wsic_paths', $paths );
 			}
 
-			$metadata = wp_get_attachment_metadata( $attachment_id );
-			if ( is_array( $metadata ) ) {
-				$upload_dir = wp_upload_dir();
-				$base_dir   = trailingslashit( $upload_dir['basedir'] );
-				$main_dir   = ! empty( $metadata['file'] ) ? dirname( $metadata['file'] ) : '';
+			if ( ! empty( $metadata[ $meta_key ] ) ) {
+				$candidate = $this->resolve_sidecar_path( $attachment_id, $metadata[ $meta_key ], $base_dir, $main_dir );
+				$this->try_delete_sidecar( $candidate, $protected, $deleted, $file_deleted, $errors );
+				unset( $metadata[ $meta_key ] );
+			}
 
-				if ( ! empty( $metadata[ $meta_key ] ) ) {
-					$candidate = $this->resolve_sidecar_path( $attachment_id, $metadata[ $meta_key ], $base_dir, $main_dir );
-					if ( $candidate && file_exists( $candidate ) ) {
-						wp_delete_file( $candidate );
-						if ( ! file_exists( $candidate ) ) {
-							if ( ! $file_deleted ) {
-								$deleted++;
-								$file_deleted = true;
-							}
-						} else {
-							$errors++;
-						}
+			if ( ! empty( $metadata['sizes'] ) && is_array( $metadata['sizes'] ) ) {
+				foreach ( $metadata['sizes'] as $size_name => $size_data ) {
+					if ( empty( $size_data[ $meta_key ] ) ) {
+						continue;
 					}
-					unset( $metadata[ $meta_key ] );
-				}
 
-				if ( ! empty( $metadata['sizes'] ) && is_array( $metadata['sizes'] ) ) {
-					foreach ( $metadata['sizes'] as $size_name => $size_data ) {
-						if ( empty( $size_data[ $meta_key ] ) ) {
+					$candidate = $base_dir . $main_dir . '/' . $size_data[ $meta_key ];
+					$this->try_delete_sidecar( $candidate, $protected, $deleted, $file_deleted, $errors );
+					unset( $metadata['sizes'][ $size_name ][ $meta_key ] );
+				}
+			}
+
+			$original = get_attached_file( $attachment_id );
+			if ( $original ) {
+				$sidecar = preg_replace( '/\.[^.]+$/', '.' . $format, $original );
+				$this->try_delete_sidecar( $sidecar, $protected, $deleted, $file_deleted, $errors );
+
+				if ( ! empty( $metadata['sizes'] ) ) {
+					foreach ( $metadata['sizes'] as $size_data ) {
+						if ( empty( $size_data['file'] ) ) {
 							continue;
 						}
-
-						$candidate = $base_dir . $main_dir . '/' . $size_data[ $meta_key ];
-						if ( file_exists( $candidate ) ) {
-							wp_delete_file( $candidate );
-							if ( ! file_exists( $candidate ) ) {
-								$deleted++;
-								$file_deleted = true;
-							} else {
-								$errors++;
-							}
-						}
-						unset( $metadata['sizes'][ $size_name ][ $meta_key ] );
+						$thumb   = $base_dir . $main_dir . '/' . $size_data['file'];
+						$sidecar = preg_replace( '/\.[^.]+$/', '.' . $format, $thumb );
+						$this->try_delete_sidecar( $sidecar, $protected, $deleted, $file_deleted, $errors );
 					}
 				}
+			}
 
-				// Fallback: sibling of original + thumbnails by extension swap.
-				$original = get_attached_file( $attachment_id );
-				if ( $original ) {
-					$sidecar = preg_replace( '/\.[^.]+$/', '.' . $format, $original );
-					if ( $sidecar && file_exists( $sidecar ) ) {
-						wp_delete_file( $sidecar );
-						if ( ! file_exists( $sidecar ) ) {
-							if ( ! $file_deleted ) {
-								$deleted++;
-								$file_deleted = true;
-							}
-						} else {
-							$errors++;
-						}
-					}
-
-					if ( ! empty( $metadata['sizes'] ) ) {
-						foreach ( $metadata['sizes'] as $size_data ) {
-							if ( empty( $size_data['file'] ) ) {
-								continue;
-							}
-							$thumb   = $base_dir . $main_dir . '/' . $size_data['file'];
-							$sidecar = preg_replace( '/\.[^.]+$/', '.' . $format, $thumb );
-							if ( $sidecar && file_exists( $sidecar ) ) {
-								wp_delete_file( $sidecar );
-								if ( ! file_exists( $sidecar ) ) {
-									$deleted++;
-									$file_deleted = true;
-								} else {
-									$errors++;
-								}
-							}
-						}
-					}
-				}
-
+			if ( ! empty( $metadata ) ) {
 				wp_update_attachment_metadata( $attachment_id, $metadata );
 			}
 
 			if ( $file_deleted ) {
 				$touched++;
 			}
-		}
+			}
+
+			$found = (int) $query->found_posts;
+			$paged++;
+			wp_reset_postdata();
+		} while ( ! empty( $query->posts ) && ( ( $paged - 1 ) * $per_page ) < $found );
 
 		$this->logger->info(
 			'Format cleanup',
@@ -245,7 +217,7 @@ class WSIC_Format_Cleaner {
 	private function resolve_sidecar_path( $attachment_id, $name, $base_dir, $main_dir ) {
 		unset( $attachment_id );
 
-		if ( file_exists( $name ) ) {
+		if ( path_is_absolute( $name ) && file_exists( $name ) ) {
 			return $name;
 		}
 
@@ -255,6 +227,102 @@ class WSIC_Format_Cleaner {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Paths that must never be deleted (attached original + registered sizes).
+	 *
+	 * @param int    $attachment_id Attachment ID.
+	 * @param array  $metadata      Attachment metadata.
+	 * @param string $base_dir      Uploads basedir.
+	 * @param string $main_dir      Relative directory of the main file.
+	 * @return array
+	 */
+	private function protected_paths_for_attachment( $attachment_id, array $metadata, $base_dir, $main_dir ) {
+		$protected = array();
+		$attached  = get_attached_file( $attachment_id );
+		if ( $attached ) {
+			$protected[] = $attached;
+		}
+
+		if ( ! empty( $metadata['sizes'] ) && is_array( $metadata['sizes'] ) ) {
+			foreach ( $metadata['sizes'] as $size_data ) {
+				if ( empty( $size_data['file'] ) ) {
+					continue;
+				}
+				$protected[] = $base_dir . $main_dir . '/' . $size_data['file'];
+			}
+		}
+
+		return $protected;
+	}
+
+	/**
+	 * Whether two paths point at the same file.
+	 *
+	 * @param string $left  First path.
+	 * @param string $right Second path.
+	 * @return bool
+	 */
+	private function paths_are_same( $left, $right ) {
+		if ( ! $left || ! $right ) {
+			return false;
+		}
+
+		$left  = wp_normalize_path( $left );
+		$right = wp_normalize_path( $right );
+
+		$left_real  = realpath( $left );
+		$right_real = realpath( $right );
+		if ( $left_real && $right_real ) {
+			return wp_normalize_path( $left_real ) === wp_normalize_path( $right_real );
+		}
+
+		return strtolower( $left ) === strtolower( $right );
+	}
+
+	/**
+	 * Whether a candidate is the attachment original or a registered thumbnail file.
+	 *
+	 * @param string $path      Candidate path.
+	 * @param array  $protected Protected paths.
+	 * @return bool
+	 */
+	private function is_protected_path( $path, array $protected ) {
+		foreach ( $protected as $keep ) {
+			if ( $this->paths_are_same( $path, $keep ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Delete a sidecar unless it is the attached file or a registered size.
+	 *
+	 * @param string|false $path         Candidate path.
+	 * @param array        $protected    Protected paths.
+	 * @param int          $deleted      Deleted file count.
+	 * @param bool         $file_deleted Whether this attachment lost a sidecar.
+	 * @param int          $errors       Delete error count.
+	 */
+	private function try_delete_sidecar( $path, array $protected, &$deleted, &$file_deleted, &$errors ) {
+		if ( ! $path || ! file_exists( $path ) ) {
+			return;
+		}
+
+		if ( $this->is_protected_path( $path, $protected ) ) {
+			return;
+		}
+
+		wp_delete_file( $path );
+		if ( ! file_exists( $path ) ) {
+			$deleted++;
+			$file_deleted = true;
+		} else {
+			$errors++;
+		}
 	}
 
 	/**

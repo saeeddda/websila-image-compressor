@@ -43,9 +43,10 @@ class WSIC_Image_Processor {
 	 * @param string $file_path Absolute path to the image.
 	 * @param int    $original_size Original file size before processing.
 	 * @param bool   $backup_main Whether to create an uncompressed backup (main file only).
+	 * @param bool   $apply_watermark Apply watermark when enabled. False for thumbnails already derived from a watermarked original.
 	 * @return array|WP_Error Processing result with paths, sizes, and errors.
 	 */
-	public function process( $file_path, $original_size = 0, $backup_main = false ) {
+	public function process( $file_path, $original_size = 0, $backup_main = false, $apply_watermark = true ) {
 		$errors    = array();
 		$generated = array(
 			'original' => $file_path,
@@ -95,7 +96,7 @@ class WSIC_Image_Processor {
 				}
 
 				if ( $this->settings->get( 'exif_removal_enabled', true ) ) {
-					$this->safe_strip_exif( $file_path, $errors );
+					$this->strip_editor_metadata( $editor );
 				}
 
 				$quality = $this->get_quality_for_file( $file_path );
@@ -111,31 +112,19 @@ class WSIC_Image_Processor {
 					$this->record_exception( $errors, $e, 'compress', $file_path );
 				}
 
-				if ( $this->settings->get( 'watermark_enabled', false ) ) {
-					$this->safe_apply_watermark( $editor, $file_path, $errors );
-					try {
-						$quality = $this->get_quality_for_file( $file_path );
-						$editor->set_quality( $quality );
-						$saved = $editor->save( $file_path );
-						if ( is_wp_error( $saved ) ) {
-							$this->record_step_error( $errors, $saved, 'watermark_save', $file_path );
-						}
-					} catch ( Exception $e ) {
-						$this->record_exception( $errors, $e, 'watermark_save', $file_path );
-					} catch ( Throwable $e ) {
-						$this->record_exception( $errors, $e, 'watermark_save', $file_path );
-					}
+				if ( $apply_watermark && $this->settings->get( 'watermark_enabled', false ) ) {
+					$this->safe_apply_watermark_to_file( $file_path, $errors );
 				}
 			}
 
 			$alt_format = $this->settings->get( 'alt_format', 'webp' );
 
-			if ( 'webp' === $alt_format && $this->supports_webp() ) {
+			if ( 'webp' === $alt_format && $this->supports_webp() && ! $this->source_is_format( $file_path, 'webp' ) ) {
 				$webp_path = $this->safe_generate_webp( $file_path, $errors );
 				if ( $webp_path ) {
 					$generated['webp'] = $webp_path;
 				}
-			} elseif ( 'avif' === $alt_format && $this->supports_avif() ) {
+			} elseif ( 'avif' === $alt_format && $this->supports_avif() && ! $this->source_is_format( $file_path, 'avif' ) ) {
 				$avif_path = $this->safe_generate_avif( $file_path, $errors );
 				if ( $avif_path ) {
 					$generated['avif'] = $avif_path;
@@ -353,18 +342,34 @@ class WSIC_Image_Processor {
 	}
 
 	/**
-	 * Strip EXIF with error isolation.
+	 * Strip metadata on the in-memory editor (no extra JPEG encode).
 	 *
-	 * @param string $file_path File path.
-	 * @param array  $errors    Errors collector.
+	 * @param WP_Image_Editor $editor Editor.
 	 */
-	private function safe_strip_exif( $file_path, array &$errors ) {
+	private function strip_editor_metadata( $editor ) {
+		if ( ! is_object( $editor ) ) {
+			return;
+		}
+
 		try {
-			$this->strip_exif( $file_path );
-		} catch ( Exception $e ) {
-			$this->record_exception( $errors, $e, 'strip_exif', $file_path );
-		} catch ( Throwable $e ) {
-			$this->record_exception( $errors, $e, 'strip_exif', $file_path );
+			if ( method_exists( $editor, 'strip_meta' ) ) {
+				$ref = new ReflectionMethod( $editor, 'strip_meta' );
+				$ref->setAccessible( true );
+				$ref->invoke( $editor );
+				return;
+			}
+
+			if ( class_exists( 'Imagick' ) && class_exists( 'ReflectionProperty' ) ) {
+				$ref = new ReflectionProperty( $editor, 'image' );
+				$ref->setAccessible( true );
+				$image = $ref->getValue( $editor );
+				if ( $image instanceof Imagick && method_exists( $image, 'stripImage' ) ) {
+					$image->stripImage();
+				}
+			}
+		} catch ( Exception $e ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch
+			// GD JPEG save already drops EXIF; ignore Imagick/reflection failures.
+		} catch ( Throwable $e ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch
 		}
 	}
 
@@ -465,26 +470,18 @@ class WSIC_Image_Processor {
 	}
 
 	/**
-	 * Strip EXIF metadata from image file.
+	 * Strip EXIF metadata from image file without a second pipeline encode.
 	 *
 	 * @param string $file_path File path.
 	 */
 	public function strip_exif( $file_path ) {
-		if ( ! function_exists( 'exif_read_data' ) ) {
-			return;
-		}
-
-		$mime = wp_get_image_mime( $file_path );
-		if ( ! in_array( $mime, array( 'image/jpeg', 'image/jpg' ), true ) ) {
-			return;
-		}
-
 		$editor = $this->get_image_editor( $file_path );
 		if ( is_wp_error( $editor ) ) {
 			return;
 		}
 
-		$quality = $this->settings->get( 'jpeg_quality', 82 );
+		$this->strip_editor_metadata( $editor );
+		$quality = $this->get_quality_for_file( $file_path );
 		$editor->set_quality( $quality );
 		$editor->save( $file_path );
 	}
@@ -500,7 +497,8 @@ class WSIC_Image_Processor {
 
 		switch ( $mime ) {
 			case 'image/png':
-				return 9;
+				// WordPress Imagick uses a 1–100 scale; GD ignores PNG quality on save.
+				return min( 100, max( 1, (int) $this->settings->get( 'jpeg_quality', 82 ) ) );
 			case 'image/webp':
 				return (int) $this->settings->get( 'webp_quality', 82 );
 			default:
@@ -523,6 +521,10 @@ class WSIC_Image_Processor {
 		}
 
 		$webp_path = preg_replace( '/\.[^.]+$/', '.webp', $file_path );
+		if ( ! $webp_path || $this->paths_are_same( $file_path, $webp_path ) ) {
+			return false;
+		}
+
 		$quality   = (int) $this->settings->get( 'webp_quality', 82 );
 		$preference = $this->settings->get( 'image_editor', 'auto' );
 
@@ -616,6 +618,10 @@ class WSIC_Image_Processor {
 		}
 
 		$avif_path  = preg_replace( '/\.[^.]+$/', '.avif', $file_path );
+		if ( ! $avif_path || $this->paths_are_same( $file_path, $avif_path ) ) {
+			return false;
+		}
+
 		$quality    = (int) $this->settings->get( 'avif_quality', 65 );
 		$preference = $this->settings->get( 'image_editor', 'auto' );
 
@@ -733,7 +739,7 @@ class WSIC_Image_Processor {
 		}
 
 		if ( function_exists( 'imagealphablending' ) ) {
-			imagealphablending( $image, true );
+			imagealphablending( $image, false );
 		}
 
 		if ( function_exists( 'imagesavealpha' ) ) {
@@ -796,16 +802,12 @@ class WSIC_Image_Processor {
 	 * @return int
 	 */
 	private function calculate_total_size( array $paths ) {
-		$total = 0;
-		foreach ( $paths as $key => $path ) {
-			if ( 'backup' === $key ) {
-				continue;
-			}
-			if ( file_exists( $path ) ) {
-				$total += filesize( $path );
-			}
+		$main = $paths['original'] ?? '';
+		if ( $main && file_exists( $main ) ) {
+			return (int) filesize( $main );
 		}
-		return $total;
+
+		return 0;
 	}
 
 	/**
@@ -878,11 +880,54 @@ class WSIC_Image_Processor {
 	/**
 	 * Process a thumbnail file.
 	 *
+	 * Thumbnails are generated from the already-processed original, so watermark
+	 * is skipped to avoid compositing it a second time.
+	 *
 	 * @param string $file_path Thumbnail file path.
 	 * @return array|WP_Error
 	 */
 	public function process_thumbnail( $file_path ) {
-		return $this->process( $file_path );
+		return $this->process( $file_path, 0, false, false );
+	}
+
+	/**
+	 * Whether the source file is already the given format (no sidecar needed).
+	 *
+	 * @param string $file_path File path.
+	 * @param string $format    webp|avif.
+	 * @return bool
+	 */
+	private function source_is_format( $file_path, $format ) {
+		$ext  = strtolower( pathinfo( $file_path, PATHINFO_EXTENSION ) );
+		$mime = (string) wp_get_image_mime( $file_path );
+
+		if ( 'webp' === $format ) {
+			return 'webp' === $ext || 'image/webp' === $mime;
+		}
+
+		if ( 'avif' === $format ) {
+			return 'avif' === $ext || 'image/avif' === $mime;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Compare two filesystem paths.
+	 *
+	 * @param string $left  First path.
+	 * @param string $right Second path.
+	 * @return bool
+	 */
+	private function paths_are_same( $left, $right ) {
+		if ( ! $left || ! $right ) {
+			return false;
+		}
+
+		$left  = strtolower( wp_normalize_path( $left ) );
+		$right = strtolower( wp_normalize_path( $right ) );
+
+		return $left === $right;
 	}
 
 	/**
@@ -896,41 +941,77 @@ class WSIC_Image_Processor {
 			return false;
 		}
 
+		$handle = fopen( $file_path, 'rb' );
+		if ( $handle ) {
+			$header = fread( $handle, 26 );
+			fclose( $handle );
+
+			if ( is_string( $header ) && strlen( $header ) >= 26 && "\x89PNG\r\n\x1a\n" === substr( $header, 0, 8 ) ) {
+				$color_type = ord( $header[25] );
+				if ( 4 === $color_type || 6 === $color_type ) {
+					return true;
+				}
+				if ( 3 === $color_type ) {
+					return $this->png_has_trns_chunk( $file_path );
+				}
+				return false;
+			}
+		}
+
 		if ( extension_loaded( 'imagick' ) && class_exists( 'Imagick' ) ) {
 			try {
 				$imagick = new Imagick( $file_path );
 				$alpha   = $imagick->getImageAlphaChannel();
 				$imagick->destroy();
-				return Imagick::ALPHACHANNEL_UNDEFINED !== $alpha && Imagick::ALPHACHANNEL_DEACTIVATE !== $alpha;
-			} catch ( Exception $e ) {
-				// Fall through to GD check.
+				return (bool) $alpha;
+			} catch ( Exception $e ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch
 			}
 		}
 
-		if ( ! function_exists( 'imagecreatefrompng' ) ) {
+		return true;
+	}
+
+	/**
+	 * Whether a palette PNG has a tRNS chunk.
+	 *
+	 * @param string $file_path PNG path.
+	 * @return bool
+	 */
+	private function png_has_trns_chunk( $file_path ) {
+		$handle = fopen( $file_path, 'rb' );
+		if ( ! $handle ) {
 			return true;
 		}
 
-		$image = @imagecreatefrompng( $file_path );
-		if ( ! $image ) {
-			return true;
-		}
+		fread( $handle, 8 );
 
-		$width  = imagesx( $image );
-		$height = imagesy( $image );
-
-		for ( $x = 0; $x < min( $width, 50 ); $x++ ) {
-			for ( $y = 0; $y < min( $height, 50 ); $y++ ) {
-				$rgba = imagecolorat( $image, $x, $y );
-				$alpha = ( $rgba & 0x7F000000 ) >> 24;
-				if ( $alpha > 0 ) {
-					imagedestroy( $image );
-					return true;
-				}
+		while ( ! feof( $handle ) ) {
+			$len_data = fread( $handle, 4 );
+			if ( ! is_string( $len_data ) || strlen( $len_data ) < 4 ) {
+				break;
 			}
+
+			$unpacked = unpack( 'N', $len_data );
+			$length   = isset( $unpacked[1] ) ? (int) $unpacked[1] : 0;
+			$type     = fread( $handle, 4 );
+
+			if ( 'tRNS' === $type ) {
+				fclose( $handle );
+				return true;
+			}
+
+			if ( 'IDAT' === $type || 'IEND' === $type ) {
+				break;
+			}
+
+			if ( $length < 0 || $length > 50 * 1024 * 1024 ) {
+				break;
+			}
+
+			fseek( $handle, $length + 4, SEEK_CUR );
 		}
 
-		imagedestroy( $image );
+		fclose( $handle );
 		return false;
 	}
 
@@ -998,13 +1079,24 @@ class WSIC_Image_Processor {
 	}
 
 	/**
-	 * Apply watermark overlay to image.
+	 * Apply watermark overlay to an image file (GD/Imagick).
 	 *
-	 * @param WP_Image_Editor $editor    Image editor.
-	 * @param string          $file_path Target file path.
+	 * @param WP_Image_Editor|null $editor    Unused; kept for backward compatibility.
+	 * @param string               $file_path Target file path.
 	 * @return bool|WP_Error
 	 */
 	public function apply_watermark( $editor, $file_path ) {
+		unset( $editor );
+		return $this->apply_watermark_to_file( $file_path );
+	}
+
+	/**
+	 * Apply watermark overlay using Imagick or GD.
+	 *
+	 * @param string $file_path Target file path.
+	 * @return true|WP_Error
+	 */
+	public function apply_watermark_to_file( $file_path ) {
 		$watermark_id = (int) $this->settings->get( 'watermark_image_id', 0 );
 		if ( ! $watermark_id ) {
 			return new WP_Error( 'wsic_no_watermark', __( 'تصویر واترمارک تنظیم نشده است.', 'websila-image-compressor' ) );
@@ -1015,96 +1107,253 @@ class WSIC_Image_Processor {
 			return new WP_Error( 'wsic_watermark_missing', __( 'فایل واترمارک یافت نشد.', 'websila-image-compressor' ) );
 		}
 
-		$wm_editor = $this->get_image_editor( $watermark_path );
-		if ( is_wp_error( $wm_editor ) ) {
-			return $wm_editor;
+		$preference = $this->settings->get( 'image_editor', 'auto' );
+
+		if ( 'gd' !== $preference && $this->watermark_with_imagick( $file_path, $watermark_path ) ) {
+			return true;
 		}
 
-		$image_size = $editor->get_size();
-		$wm_size    = $wm_editor->get_size();
-
-		if ( is_wp_error( $image_size ) || is_wp_error( $wm_size ) ) {
-			return new WP_Error( 'wsic_watermark_size', __( 'خواندن ابعاد تصویر ناموفق بود.', 'websila-image-compressor' ) );
+		if ( 'imagick' !== $preference && $this->watermark_with_gd( $file_path, $watermark_path ) ) {
+			return true;
 		}
 
-		$scale_pct = (int) $this->settings->get( 'watermark_scale', 20 );
-		$target_w  = max( 10, (int) round( $image_size['width'] * ( $scale_pct / 100 ) ) );
-		$ratio     = $target_w / max( 1, $wm_size['width'] );
-		$target_h  = max( 10, (int) round( $wm_size['height'] * $ratio ) );
-
-		$resized = $wm_editor->resize( $target_w, $target_h, false );
-		if ( is_wp_error( $resized ) ) {
-			return $resized;
+		if ( 'gd' === $preference && $this->watermark_with_imagick( $file_path, $watermark_path ) ) {
+			return true;
 		}
 
-		$opacity = (int) $this->settings->get( 'watermark_opacity', 80 );
-		if ( method_exists( $wm_editor, 'set_opacity' ) ) {
-			$wm_editor->set_opacity( $opacity );
+		if ( 'imagick' === $preference && $this->watermark_with_gd( $file_path, $watermark_path ) ) {
+			return true;
 		}
 
-		$position = $this->settings->get( 'watermark_position', 'bottom-right' );
-		$dest_x   = 10;
-		$dest_y   = 10;
+		return new WP_Error( 'wsic_watermark_failed', __( 'اعمال واترمارک ناموفق بود.', 'websila-image-compressor' ) );
+	}
+
+	/**
+	 * Watermark coordinates for a given position.
+	 *
+	 * @param string $position Position key.
+	 * @param int    $image_w  Base width.
+	 * @param int    $image_h  Base height.
+	 * @param int    $wm_w     Watermark width.
+	 * @param int    $wm_h     Watermark height.
+	 * @return array{0:int,1:int}
+	 */
+	private function watermark_destination( $position, $image_w, $image_h, $wm_w, $wm_h ) {
+		$pad = 10;
 
 		switch ( $position ) {
 			case 'top-left':
-				$dest_x = 10;
-				$dest_y = 10;
-				break;
+				return array( $pad, $pad );
 			case 'top-center':
-				$dest_x = (int) round( ( $image_size['width'] - $target_w ) / 2 );
-				$dest_y = 10;
-				break;
+				return array( (int) round( ( $image_w - $wm_w ) / 2 ), $pad );
 			case 'top-right':
-				$dest_x = $image_size['width'] - $target_w - 10;
-				$dest_y = 10;
-				break;
+				return array( $image_w - $wm_w - $pad, $pad );
 			case 'center-left':
-				$dest_x = 10;
-				$dest_y = (int) round( ( $image_size['height'] - $target_h ) / 2 );
-				break;
+				return array( $pad, (int) round( ( $image_h - $wm_h ) / 2 ) );
 			case 'center':
-				$dest_x = (int) round( ( $image_size['width'] - $target_w ) / 2 );
-				$dest_y = (int) round( ( $image_size['height'] - $target_h ) / 2 );
-				break;
+				return array( (int) round( ( $image_w - $wm_w ) / 2 ), (int) round( ( $image_h - $wm_h ) / 2 ) );
 			case 'center-right':
-				$dest_x = $image_size['width'] - $target_w - 10;
-				$dest_y = (int) round( ( $image_size['height'] - $target_h ) / 2 );
-				break;
+				return array( $image_w - $wm_w - $pad, (int) round( ( $image_h - $wm_h ) / 2 ) );
 			case 'bottom-left':
-				$dest_x = 10;
-				$dest_y = $image_size['height'] - $target_h - 10;
-				break;
+				return array( $pad, $image_h - $wm_h - $pad );
 			case 'bottom-center':
-				$dest_x = (int) round( ( $image_size['width'] - $target_w ) / 2 );
-				$dest_y = $image_size['height'] - $target_h - 10;
-				break;
+				return array( (int) round( ( $image_w - $wm_w ) / 2 ), $image_h - $wm_h - $pad );
 			case 'bottom-right':
 			default:
-				$dest_x = $image_size['width'] - $target_w - 10;
-				$dest_y = $image_size['height'] - $target_h - 10;
-				break;
+				return array( $image_w - $wm_w - $pad, $image_h - $wm_h - $pad );
+		}
+	}
+
+	/**
+	 * Composite watermark with Imagick.
+	 *
+	 * @param string $file_path       Base image path.
+	 * @param string $watermark_path  Watermark path.
+	 * @return bool
+	 */
+	private function watermark_with_imagick( $file_path, $watermark_path ) {
+		if ( ! extension_loaded( 'imagick' ) || ! class_exists( 'Imagick' ) ) {
+			return false;
 		}
 
-		$result = $editor->merge( $wm_editor, array(
-			'opacity' => $opacity,
-			'x'       => max( 0, $dest_x ),
-			'y'       => max( 0, $dest_y ),
-		) );
+		try {
+			$base = new Imagick( $file_path );
+			$wm   = new Imagick( $watermark_path );
 
-		return is_wp_error( $result ) ? $result : true;
+			$image_w = $base->getImageWidth();
+			$image_h = $base->getImageHeight();
+			$wm_w    = $wm->getImageWidth();
+			$wm_h    = $wm->getImageHeight();
+
+			$scale_pct = (int) $this->settings->get( 'watermark_scale', 20 );
+			$target_w  = max( 10, (int) round( $image_w * ( $scale_pct / 100 ) ) );
+			$ratio     = $target_w / max( 1, $wm_w );
+			$target_h  = max( 10, (int) round( $wm_h * $ratio ) );
+
+			$wm->resizeImage( $target_w, $target_h, Imagick::FILTER_LANCZOS, 1, true );
+
+			$opacity = (int) $this->settings->get( 'watermark_opacity', 80 );
+			if ( $opacity < 100 ) {
+				$factor = max( 0.01, min( 1, $opacity / 100 ) );
+				if ( method_exists( $wm, 'getImageAlphaChannel' ) && ! $wm->getImageAlphaChannel() ) {
+					$wm->setImageAlphaChannel( defined( 'Imagick::ALPHACHANNEL_OPAQUE' ) ? Imagick::ALPHACHANNEL_OPAQUE : 1 );
+				}
+				$wm->evaluateImage( Imagick::EVALUATE_MULTIPLY, $factor, Imagick::CHANNEL_ALPHA );
+			}
+
+			list( $dest_x, $dest_y ) = $this->watermark_destination(
+				$this->settings->get( 'watermark_position', 'bottom-right' ),
+				$image_w,
+				$image_h,
+				$wm->getImageWidth(),
+				$wm->getImageHeight()
+			);
+
+			$base->compositeImage( $wm, Imagick::COMPOSITE_OVER, max( 0, $dest_x ), max( 0, $dest_y ) );
+			$result = $base->writeImage( $file_path );
+
+			$wm->destroy();
+			$base->destroy();
+
+			return (bool) $result;
+		} catch ( Exception $e ) {
+			$this->logger->exception( $e, 'Imagick watermark failed', array( 'file' => $file_path, 'step' => 'watermark_imagick' ) );
+			return false;
+		}
+	}
+
+	/**
+	 * Composite watermark with GD.
+	 *
+	 * @param string $file_path      Base image path.
+	 * @param string $watermark_path Watermark path.
+	 * @return bool
+	 */
+	private function watermark_with_gd( $file_path, $watermark_path ) {
+		$base = $this->load_gd_image( $file_path );
+		$wm   = $this->load_gd_image( $watermark_path );
+
+		if ( ! $base || ! $wm ) {
+			if ( $base ) {
+				imagedestroy( $base );
+			}
+			if ( $wm ) {
+				imagedestroy( $wm );
+			}
+			return false;
+		}
+
+		$this->ensure_gd_truecolor( $base );
+		$this->ensure_gd_truecolor( $wm );
+
+		$image_w = imagesx( $base );
+		$image_h = imagesy( $base );
+		$wm_w    = imagesx( $wm );
+		$wm_h    = imagesy( $wm );
+
+		$scale_pct = (int) $this->settings->get( 'watermark_scale', 20 );
+		$target_w  = max( 10, (int) round( $image_w * ( $scale_pct / 100 ) ) );
+		$ratio     = $target_w / max( 1, $wm_w );
+		$target_h  = max( 10, (int) round( $wm_h * $ratio ) );
+
+		$scaled = imagecreatetruecolor( $target_w, $target_h );
+		if ( ! $scaled ) {
+			imagedestroy( $base );
+			imagedestroy( $wm );
+			return false;
+		}
+
+		imagealphablending( $scaled, false );
+		imagesavealpha( $scaled, true );
+		$transparent = imagecolorallocatealpha( $scaled, 0, 0, 0, 127 );
+		imagefilledrectangle( $scaled, 0, 0, $target_w, $target_h, $transparent );
+		imagealphablending( $scaled, true );
+		imagecopyresampled( $scaled, $wm, 0, 0, 0, 0, $target_w, $target_h, $wm_w, $wm_h );
+		imagedestroy( $wm );
+
+		$opacity = (int) $this->settings->get( 'watermark_opacity', 80 );
+		if ( $opacity < 100 ) {
+			$this->gd_apply_opacity( $scaled, $opacity );
+		}
+
+		list( $dest_x, $dest_y ) = $this->watermark_destination(
+			$this->settings->get( 'watermark_position', 'bottom-right' ),
+			$image_w,
+			$image_h,
+			$target_w,
+			$target_h
+		);
+
+		imagealphablending( $base, true );
+		imagecopy( $base, $scaled, max( 0, $dest_x ), max( 0, $dest_y ), 0, 0, $target_w, $target_h );
+		imagedestroy( $scaled );
+
+		$saved = $this->save_gd_image( $base, $file_path );
+		imagedestroy( $base );
+
+		return $saved;
+	}
+
+	/**
+	 * Apply 0–100 opacity to a GD image with alpha.
+	 *
+	 * @param resource|\GdImage $image   GD image.
+	 * @param int               $opacity Percent.
+	 */
+	private function gd_apply_opacity( $image, $opacity ) {
+		$factor = max( 0, min( 100, $opacity ) ) / 100;
+		$width  = imagesx( $image );
+		$height = imagesy( $image );
+
+		imagealphablending( $image, false );
+		imagesavealpha( $image, true );
+
+		for ( $x = 0; $x < $width; $x++ ) {
+			for ( $y = 0; $y < $height; $y++ ) {
+				$rgba  = imagecolorat( $image, $x, $y );
+				$alpha = ( $rgba >> 24 ) & 0x7F;
+				$r     = ( $rgba >> 16 ) & 0xFF;
+				$g     = ( $rgba >> 8 ) & 0xFF;
+				$b     = $rgba & 0xFF;
+				$new_a = (int) min( 127, round( 127 - ( ( 127 - $alpha ) * $factor ) ) );
+				$color = imagecolorallocatealpha( $image, $r, $g, $b, $new_a );
+				imagesetpixel( $image, $x, $y, $color );
+			}
+		}
+	}
+
+	/**
+	 * Save a GD image back to disk using the source mime type.
+	 *
+	 * @param resource|\GdImage $image     GD image.
+	 * @param string            $file_path Destination path.
+	 * @return bool
+	 */
+	private function save_gd_image( $image, $file_path ) {
+		$mime    = wp_get_image_mime( $file_path );
+		$quality = $this->get_quality_for_file( $file_path );
+
+		switch ( $mime ) {
+			case 'image/png':
+				return function_exists( 'imagepng' ) ? (bool) imagepng( $image, $file_path ) : false;
+			case 'image/webp':
+				return function_exists( 'imagewebp' ) ? (bool) imagewebp( $image, $file_path, $quality ) : false;
+			case 'image/jpeg':
+			case 'image/jpg':
+			default:
+				return function_exists( 'imagejpeg' ) ? (bool) imagejpeg( $image, $file_path, $quality ) : false;
+		}
 	}
 
 	/**
 	 * Apply watermark with error isolation.
 	 *
-	 * @param WP_Image_Editor $editor    Image editor.
-	 * @param string          $file_path File path.
-	 * @param array           $errors    Errors collector.
+	 * @param string $file_path File path.
+	 * @param array  $errors    Errors collector.
 	 */
-	private function safe_apply_watermark( $editor, $file_path, array &$errors ) {
+	private function safe_apply_watermark_to_file( $file_path, array &$errors ) {
 		try {
-			$result = $this->apply_watermark( $editor, $file_path );
+			$result = $this->apply_watermark_to_file( $file_path );
 			if ( is_wp_error( $result ) ) {
 				$this->record_step_error( $errors, $result, 'watermark', $file_path );
 			}
